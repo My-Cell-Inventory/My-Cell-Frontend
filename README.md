@@ -26,3 +26,31 @@ Copiar `.env.example` a `.env.local` y configurar `VITE_API_URL`.
 - `npm run build`: compilacion de produccion
 - `npm run lint`: validacion ESLint
 - `npm run preview`: previsualizacion local
+
+--------------------
+---------------------
+
+# Ejecutar mycell-web (Vite + React)
+
+```powershell
+cd "<ruta>\mycell-web"
+npm install
+copy .env.example .env
+npm run dev
+```
+
+Abre `http://localhost:5173/`. Para detener: `Ctrl + C`.
+
+## Otros comandos
+
+| Comando | Uso |
+|---|---|
+| `npm run build` | Genera la carpeta `dist` |
+| `npm run preview` | Prueba el build en local |
+| `npm run lint` | Revisa el código |
+
+## Errores comunes
+
+- **`Found another Vite dev process`**: ya hay un servidor activo. Abre `http://127.0.0.1:5173/` o ciérralo con `taskkill /PID <PID> /F`.
+- **`Missing script: "start"`**: usa `npm run dev`.
+- **Cambié `.env`**: reinicia con `Ctrl + C` y `npm run dev`.
