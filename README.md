@@ -1,1 +1,64 @@
 # My-Cell-Frontend
+
+Front-end web de My Cell construido con React, TypeScript y Vite.
+
+## Arquitectura
+
+- `src/app`: rutas, providers y layouts por rol.
+- `src/features`: modulos funcionales independientes y limiten API publica por `index.ts`.
+- `src/shared`: componentes, constantes, contexto de autenticacion, servicios HTTP y utilidades.
+- `src/features/<modulo>/types.ts`: contratos visibles para ese modulo.
+
+## Ejecutar
+
+```powershell
+npm install
+npm run dev
+```
+
+## Variables
+
+Copiar `.env.example` a `.env.local` y configurar `VITE_API_URL`.
+
+## Scripts
+
+- `npm run dev`: servidor de desarrollo
+- `npm run build`: compilacion de produccion
+- `npm run lint`: validacion ESLint
+- `npm run preview`: previsualizacion local
+
+--------------------
+---------------------
+
+# Ejecutar mycell-web (Vite + React)
+
+```powershell
+cd "<ruta>\mycell-web"
+npm install
+copy .env.example .env
+npm run dev
+```
+
+Abre `http://localhost:5173/`. Para detener: `Ctrl + C`.
+
+## Verla en el celular
+
+```bash
+npm run dev -- --host
+```
+
+Abre la dirección **Network** (ej. `http://192.168.1.25:5173/`) en el navegador del celular. Deben estar en la misma red Wi-Fi.
+
+## Otros comandos
+
+| Comando | Uso |
+|---|---|
+| `npm run build` | Genera la carpeta `dist` |
+| `npm run preview` | Prueba el build en local |
+| `npm run lint` | Revisa el código |
+
+## Errores comunes
+
+- **`Found another Vite dev process`**: ya hay un servidor activo. Abre `http://127.0.0.1:5173/` o ciérralo con `taskkill /PID <PID> /F`.
+- **`Missing script: "start"`**: usa `npm run dev`.
+- **Cambié `.env`**: reinicia con `Ctrl + C` y `npm run dev`.
