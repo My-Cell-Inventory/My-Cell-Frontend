@@ -41,6 +41,14 @@ npm run dev
 
 Abre `http://localhost:5173/`. Para detener: `Ctrl + C`.
 
+## Verla en el celular
+
+```bash
+npm run dev -- --host
+```
+
+Abre la dirección **Network** (ej. `http://192.168.1.25:5173/`) en el navegador del celular. Deben estar en la misma red Wi-Fi.
+
 ## Otros comandos
 
 | Comando | Uso |
