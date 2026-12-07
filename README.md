@@ -19,6 +19,15 @@ npm run dev
 ## Variables
 
 Copiar `.env.example` a `.env.local` y configurar `VITE_API_URL`.
+El acceso demo viene habilitado por defecto y no requiere que la API esté disponible. Usa la contraseña `demo1234` con cualquiera de estos documentos:
+
+| Perfil | Número de documento |
+|---|---:|
+| Dueño Principal | `52123456` |
+| Dueño secundario | `1020304050` |
+| Encargado | `1032456789` |
+
+Para conectar con FastAPI, define `VITE_DEMO_AUTH=false` en `.env.local`. No publiques el modo demo en un entorno real.
 
 ## Scripts
 

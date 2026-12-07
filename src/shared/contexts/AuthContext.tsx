@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react'
-import type { AuthUser, UserRole } from '../types/auth'
+import { useEffect, useState, type ReactNode } from 'react'
+import type { AuthUser } from '../types/auth'
 import { AuthContext } from './auth-context'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -8,18 +8,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return saved ? JSON.parse(saved) as AuthUser : null
   })
 
-  const login = (role: UserRole) => {
-    const nextUser: AuthUser = {
-      id: role === 'STORE_MANAGER' ? 'manager-1' : 'owner-1',
-      name: role === 'STORE_MANAGER' ? 'Vendedor principal' : 'Propietario',
-      role,
-      storeId: role === 'STORE_MANAGER' ? 'store-1' : undefined,
-      enabledModules: ['identity', 'stores', 'catalog', 'inventory', 'sales', 'after-sales', 'stock-control', 'reports', 'audit'],
-      permissions: ['usuarios.ver', 'locales.ver', 'productos.ver', 'inventario.ver', 'ventas.ver', 'posventa.ver', 'stock.ver', 'reportes.ver', 'auditoria.ver'],
+  useEffect(() => {
+    const expireSession = () => setUser(null)
+    window.addEventListener('mycell:session-expired', expireSession)
+    return () => window.removeEventListener('mycell:session-expired', expireSession)
+  }, [])
+
+  useEffect(() => {
+    if (!user?.expiresAt) return
+    const delay = new Date(user.expiresAt).getTime() - Date.now()
+    if (delay <= 0) {
+      window.dispatchEvent(new CustomEvent('mycell:session-expired'))
+      return
     }
-    localStorage.setItem('mycell_user', JSON.stringify(nextUser))
-    localStorage.setItem('mycell_access_token', 'demo-token')
-    setUser(nextUser)
+    const timeout = window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('mycell:session-expired'))
+    }, delay)
+    return () => window.clearTimeout(timeout)
+  }, [user])
+
+  const login = (nextUser: AuthUser, accessToken?: string, expiresAt?: string) => {
+    const authenticatedUser = { ...nextUser, expiresAt }
+    localStorage.setItem('mycell_user', JSON.stringify(authenticatedUser))
+    if (accessToken) localStorage.setItem('mycell_access_token', accessToken)
+    setUser(authenticatedUser)
   }
 
   const logout = () => {
