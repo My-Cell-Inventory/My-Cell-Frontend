@@ -29,6 +29,8 @@ El acceso demo viene habilitado por defecto y no requiere que la API esté dispo
 
 Para conectar con FastAPI, define `VITE_DEMO_AUTH=false` en `.env.local`. No publiques el modo demo en un entorno real.
 
+La recuperación de contraseña demo genera un código aleatorio de 6 dígitos por solicitud, válido durante 10 minutos, y acepta los correos demo de cada cuenta. No se envía correo; el código se muestra en pantalla y la contraseña cambiada se conserva solo en memoria hasta recargar la aplicación. La nueva contraseña debe tener entre 8 y 15 caracteres, con mayúscula, minúscula y número. La recuperación de API se integra mediante `POST /auth/password-recovery/request`, `/verify-code` y `/reset`; ajustar estas rutas al contrato definitivo de FastAPI cuando esté disponible.
+
 ## Scripts
 
 - `npm run dev`: servidor de desarrollo

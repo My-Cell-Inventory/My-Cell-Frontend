@@ -5,15 +5,11 @@ import { identityApi } from '../api/identityApi'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { routes } from '../../../shared/constants/routes'
 import type { AuthProfile } from '../types'
-
-const demoAccounts: Array<{
-  document: string
-  role: AuthProfile['role']
-}> = [
-  { document: '52123456', role: 'DUEÑO_PRINCIPAL' },
-  { document: '1020304050', role: 'DUEÑO_SECUNDARIO' },
-  { document: '1032456789', role: 'ENCARGADO' },
-]
+import {
+  demoAccounts,
+  findDemoAccountByDocument,
+  verifyDemoPassword,
+} from '../demo/demoCredentials'
 
 const isDemoEnabled = import.meta.env.VITE_DEMO_AUTH !== 'false'
 
@@ -78,18 +74,8 @@ export function useLoginScreen() {
 
   const submitDemo = (role: AuthProfile['role'], document: string) => {
     if (!isDemoEnabled) return
-    const profile: AuthProfile = {
-      id: role === 'ENCARGADO' ? 'demo-encargado' : 'demo-owner',
-      documentNumber: document,
-      name: role === 'ENCARGADO' ? 'Laura Gómez' : role === 'DUEÑO_SECUNDARIO' ? 'Julián Ospina' : 'Marcela Ospina',
-      role,
-      storeId: role === 'ENCARGADO' ? 'store-1' : undefined,
-      enabledModules: role === 'DUEÑO_SECUNDARIO'
-        ? ['catalog', 'inventory']
-        : ['identity', 'stores', 'catalog', 'inventory', 'sales', 'after-sales', 'stock-control', 'reports', 'audit'],
-      permissions: [],
-    }
-    authenticateProfile(profile)
+    const account = findDemoAccountByDocument(document)
+    if (account?.role === role) authenticateProfile(account)
   }
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -119,12 +105,12 @@ export function useLoginScreen() {
     }
 
     if (isDemoEnabled) {
-      const demoAccount = demoAccounts.find((account) => account.document === trimmedDocument)
-      if (!demoAccount || password !== 'demo1234') {
+      const demoAccount = findDemoAccountByDocument(trimmedDocument)
+      if (!demoAccount || !verifyDemoPassword(demoAccount.email, password)) {
         showError('El número de documento o la contraseña no coinciden con una cuenta demo.')
         return
       }
-      submitDemo(demoAccount.role, demoAccount.document)
+      submitDemo(demoAccount.role, demoAccount.documentNumber)
       return
     }
 
@@ -168,5 +154,6 @@ export function useLoginScreen() {
     fieldErrors,
     submit,
     submitDemo,
+    demoAccounts,
   }
 }
