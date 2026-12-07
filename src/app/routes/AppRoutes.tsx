@@ -8,6 +8,7 @@ import { DashboardPage } from '../pages/DashboardPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { FeaturePlaceholder } from '../../shared/components/FeaturePlaceholder'
 import { NotificationsPage } from '../../features/audit/screens/NotificationsPage'
+import { PasswordRecoveryScreen } from '../../features/auth/recovery'
 
 function AuthGuard() {
   const { user } = useAuth()
@@ -33,6 +34,7 @@ export function AppRoutes() {
     <Routes>
       <Route path="/" element={<Navigate to={routes.auth.login} replace />} />
       <Route path="/auth/login" element={<LoginScreen />} />
+      <Route path={routes.auth.passwordRecovery} element={<PasswordRecoveryScreen />} />
       <Route element={<AuthGuard />}>
         <Route element={<RoleGuard role="owner" />}>
           <Route path="/owner" element={<OwnerLayout />}>

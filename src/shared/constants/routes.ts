@@ -1,6 +1,7 @@
 export const routes = {
   auth: {
     login: '/auth/login',
+    passwordRecovery: '/auth/password-recovery',
   },
   owner: {
     root: '/owner',

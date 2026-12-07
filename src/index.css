@@ -232,6 +232,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
   background: #1A2235;
   box-shadow: 0 24px 70px rgba(2,8,23,.22);
 }
+.auth-card { view-transition-name: auth-card; }
 .auth-card h2 { margin: 0; color: white; font-size: 32px; letter-spacing: -1.2px; }
 .auth-description { margin: 6px 0 24px; color: #b8c3d9; font-size: 14px; }
 .mobile-brand { display: none; margin-bottom: 28px; }
@@ -262,6 +263,60 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .demo-panel button small { color: #aebbd1; font-family: ui-monospace, monospace; }
 .demo-panel > span { margin-top: 2px; color: #94a3b8; font-size: 10px; }
 .session-note { margin: 20px 0 0; color: #94a3b8; font-size: 11px; text-align: center; }
+.forgot-password-link { display: flex; justify-content: flex-end; margin-top: -6px; }
+.forgot-password-link a,
+.recovery-back,
+.recovery-secondary-actions button { border: 0; padding: 0; color: #66b9ff; background: none; text-decoration: none; cursor: pointer; font-size: 13px; font-weight: 700; }
+.forgot-password-link a:hover,
+.recovery-back:hover,
+.recovery-secondary-actions button:hover { color: #9bd2ff; text-decoration: underline; }
+
+.recovery-card { max-height: calc(100dvh - 48px); overflow-y: auto; }
+.recovery-back { display: inline-block; margin-bottom: 26px; }
+.recovery-progress { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 30px; }
+.recovery-progress-step { display: flex; align-items: center; gap: 7px; color: #8d9bb5; font-size: 11px; font-weight: 700; }
+.recovery-progress-step span { display: grid; width: 24px; height: 24px; flex: 0 0 24px; place-items: center; border: 1px solid #53617b; border-radius: 50%; color: #9ba8c0; font-size: 11px; }
+.recovery-progress-step.active { color: #dce8fa; }
+.recovery-progress-step.active span { border-color: #168de0; color: white; background: #006acb; }
+.recovery-card .eyebrow { color: #65baff; }
+.recovery-card h2 { font-size: 29px; }
+.recovery-form { margin-top: 22px; }
+.recovery-back-button { border: 0; padding: 0; background: none; text-align: left; }
+.recovery-countdown { margin: -10px 0 14px; color: #c3d1e8; font-size: 13px; }
+.recovery-countdown strong { color: #67d9ef; font-variant-numeric: tabular-nums; }
+.recovery-countdown.expired { color: #fca5a5; }
+.recovery-input {
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid #34476d;
+  border-radius: 10px;
+  padding: 0 14px;
+  color: white;
+  background: #263958;
+  outline: none;
+}
+.recovery-input:focus { border-color: #168de0; box-shadow: 0 0 0 3px rgba(0,106,203,.2); }
+.recovery-input::placeholder { color: #8294b3; }
+.recovery-input.has-error { border-color: #ef4444; box-shadow: 0 0 0 2px rgba(239,68,68,.18); }
+.recovery-password-field { position: relative; }
+.recovery-password-field .recovery-input { padding-right: 88px; }
+.recovery-password-toggle { position: absolute; top: 50%; right: 8px; min-height: 32px; transform: translateY(-50%); border: 0; border-radius: 7px; padding: 0 8px; color: #006acb; background: #edf4ff; cursor: pointer; font-size: 11px; font-weight: 800; }
+.recovery-password-toggle:focus-visible { outline: 2px solid #65baff; outline-offset: 2px; }
+.code-input { font-size: 24px; font-weight: 800; letter-spacing: .45em; text-align: center; }
+.recovery-demo-note { display: grid; gap: 7px; margin: 14px 0 18px; border: 1px solid rgba(0,198,239,.32); border-radius: 10px; padding: 12px; color: #d4e4f9; background: rgba(0,106,203,.12); font-size: 12px; }
+.recovery-demo-note strong { color: #67d9ef; }
+.recovery-demo-note b { color: white; font-family: ui-monospace, monospace; font-size: 15px; letter-spacing: .08em; }
+.recovery-demo-note small { overflow-wrap: anywhere; color: #aab9d2; font-size: 10px; line-height: 1.5; }
+.recovery-secondary-actions { display: flex; justify-content: flex-start; gap: 16px; margin-top: 18px; }
+.password-requirements { display: grid; gap: 7px; margin: -8px 0 4px; padding: 0; color: #aab9d2; font-size: 12px; list-style: none; }
+.password-requirements li { display: flex; align-items: center; gap: 8px; }
+.password-requirements li > span { width: 16px; color: #8294b3; font-weight: 800; text-align: center; }
+.password-requirements li.met { color: #b7f7d1; }
+.password-requirements li.met > span { color: #4ade80; }
+.recovery-success { display: grid; justify-items: center; padding: 14px 0 4px; text-align: center; }
+.recovery-success-mark { display: grid; width: 58px; height: 58px; place-items: center; margin-bottom: 20px; border-radius: 50%; color: white; background: #16a34a; font-size: 28px; font-weight: 900; }
+.recovery-success .auth-description { margin-top: 10px; }
+.recovery-login-link { display: inline-flex; align-items: center; justify-content: center; margin-top: 16px; color: white; text-decoration: none; }
 
 @media (max-width: 900px) {
   .auth-brand { display: none; }
@@ -275,10 +330,47 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .auth-card { width: 100%; padding: 28px 20px; border-radius: 16px; }
   .auth-card h2 { font-size: 28px; }
   .demo-panel button { font-size: 12px; }
+  .recovery-card { max-height: none; padding: 24px 18px; }
+  .recovery-progress-step { gap: 4px; font-size: 10px; }
+  .recovery-secondary-actions { gap: 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .auth-brand::before { animation: none; }
+  ::view-transition-old(auth-card),
+  ::view-transition-new(auth-card) {
+    animation-duration: 1ms;
+  }
+}
+
+::view-transition-old(auth-card),
+::view-transition-new(auth-card) {
+  animation-duration: 380ms;
+  animation-timing-function: cubic-bezier(.22, .72, .24, 1);
+}
+:root[data-slide-direction="forward"]::view-transition-old(auth-card) {
+  animation-name: slide-push-out-left;
+}
+:root[data-slide-direction="forward"]::view-transition-new(auth-card) {
+  animation-name: slide-push-in-right;
+}
+:root[data-slide-direction="back"]::view-transition-old(auth-card) {
+  animation-name: slide-push-out-right;
+}
+:root[data-slide-direction="back"]::view-transition-new(auth-card) {
+  animation-name: slide-push-in-left;
+}
+@keyframes slide-push-out-left {
+  to { transform: translateX(-24%); }
+}
+@keyframes slide-push-in-right {
+  from { transform: translateX(100%); }
+}
+@keyframes slide-push-out-right {
+  to { transform: translateX(24%); }
+}
+@keyframes slide-push-in-left {
+  from { transform: translateX(-100%); }
 }
 
 @media (max-width: 900px) {
