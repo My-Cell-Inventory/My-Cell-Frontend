@@ -1,14 +1,16 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../shared/hooks/useAuth'
+import { identityApi } from '../../features/identity/api/identityApi'
 import { routes } from '../../shared/constants/routes'
 
 export function ManagerLayout() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
 
-  if (!user || user.role !== 'STORE_MANAGER') return null
+  if (!user || user.role !== 'ENCARGADO') return null
 
-  const onLogout = () => {
+  const onLogout = async () => {
+    try { await identityApi.logout() } catch { /* The local session is still cleared. */ }
     logout()
     navigate(routes.auth.login)
   }

@@ -5,7 +5,7 @@ import { useAuth } from '../../../shared/hooks/useAuth'
 export function NotificationsPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
-  const back = user?.role === 'STORE_MANAGER' ? routes.manager.root : routes.owner.root
+  const back = user?.role === 'ENCARGADO' ? routes.manager.root : routes.owner.root
 
   return (
     <main className="feature-page" style={{ padding: 32 }}>
@@ -16,7 +16,7 @@ export function NotificationsPage() {
       <div className="panel">
         <ul className="alert-list">
           <li><b>Stock bajo</b><span>Hay productos que requieren reposicion.</span></li>
-          {user?.role !== 'STORE_MANAGER' && <li><b>Cambio registrado</b><span>Un cambio o garantia requiere revision.</span></li>}
+          {user?.role !== 'ENCARGADO' && <li><b>Cambio registrado</b><span>Un cambio o garantia requiere revision.</span></li>}
         </ul>
       </div>
     </main>

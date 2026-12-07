@@ -19,9 +19,9 @@ function RoleGuard({ role }: { role: 'owner' | 'manager' }) {
   const { user } = useAuth()
   if (!user) return <Navigate to={routes.auth.login} replace />
   const allowed = role === 'owner'
-    ? user.role === 'OWNER_PRINCIPAL' || user.role === 'OWNER_SECONDARY'
-    : user.role === 'STORE_MANAGER'
-  return allowed ? <Outlet /> : <Navigate to={user.role === 'STORE_MANAGER' ? routes.manager.root : routes.owner.root} replace />
+    ? user.role === 'DUEÑO_PRINCIPAL' || user.role === 'DUEÑO_SECUNDARIO'
+    : user.role === 'ENCARGADO'
+  return allowed ? <Outlet /> : <Navigate to={user.role === 'ENCARGADO' ? routes.manager.root : routes.owner.root} replace />
 }
 
 function Placeholder({ title, description }: { title: string; description: string }) {
