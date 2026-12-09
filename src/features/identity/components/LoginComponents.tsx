@@ -21,8 +21,10 @@ export function InputDocumento({ error, ...props }: InputDocumentoProps) {
         <input
           {...props}
           id="document-number"
+          type="text"
           autoComplete="username"
           inputMode="numeric"
+          pattern="[0-9]*"
           aria-invalid={Boolean(error)}
           aria-describedby={error ? 'document-number-error' : undefined}
         />
@@ -101,16 +103,4 @@ export function ErrorMessage({ children, id }: ErrorMessageProps) {
   return <p className="error-message" id={id} role="alert">{children}</p>
 }
 
-interface ToastProps {
-  message: string
-  variant?: 'success' | 'error'
-}
-
-export function Toast({ message, variant = 'error' }: ToastProps) {
-  return (
-    <div className={`toast toast-${variant}`} role="status">
-      <span aria-hidden="true">{variant === 'success' ? '✓' : '!'}</span>
-      {message}
-    </div>
-  )
-}
+export { Toast } from '../../../shared/ui/toast/Toast'

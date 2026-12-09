@@ -33,6 +33,8 @@ La recuperación de contraseña demo genera un código aleatorio de 6 dígitos p
 
 La navegación autenticada filtra los módulos según el rol y `enabledModules` de la sesión; las rutas directas se vuelven a comprobar en la interfaz y la API sigue siendo autoridad. El tema claro/oscuro se guarda en `localStorage` con la clave `my-cell-theme`. Los inicios no muestran cifras hasta conectar el servicio de resumen.
 
+Los errores API se presentan mediante notificaciones globales: `403` indica que la acción no está permitida, `401` cierra la sesión y vuelve al login, y los errores `5xx` muestran un mensaje para intentar de nuevo. El formulario de acceso valida campos requeridos y solo acepta dígitos en el número de documento. Los errores inesperados de renderizado muestran una opción para recargar la aplicación.
+
 ## Scripts
 
 - `npm run dev`: servidor de desarrollo
@@ -72,6 +74,6 @@ Abre la dirección **Network** (ej. `http://192.168.1.25:5173/`) en el navegador
 
 ## Errores comunes
 
-- **`Found another Vite dev process`**: ya hay un servidor activo. Abre `http://127.0.0.1:5173/` o ciérralo con `taskkill /PID <PID> /F`.
+- **`Found another Vite dev process`**: ya hay un servidor activo. Abre `http://localhost:5173/` o detén el proceso específico en PowerShell con `Stop-Process -Id <PID>` (reemplaza `<PID>` por el número indicado).
 - **`Missing script: "start"`**: usa `npm run dev`.
 - **Cambié `.env`**: reinicia con `Ctrl + C` y `npm run dev`.

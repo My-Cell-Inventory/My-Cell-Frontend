@@ -41,7 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const handleSessionExpired = () => {
-      logout({ message: 'Tu sesión ya no está activa.', variant: 'error' })
+      logout({ message: 'Tu sesión expiró.', variant: 'error' })
     }
 
     window.addEventListener('mycell:session-expired', handleSessionExpired)
