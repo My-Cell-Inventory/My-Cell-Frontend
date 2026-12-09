@@ -19,6 +19,7 @@
   --color-border: #dce3ef;
   --color-error: #c9344d;
   --color-error-bg: #fff1f2;
+  --color-success: #087b54;
   --color-demo-bg: #f8f4ff;
   --color-demo-border: #d9b8ff;
   --color-shadow: 0 24px 70px rgb(22 37 75 / 10%);
@@ -33,6 +34,7 @@
   --color-border: #39465f;
   --color-error: #ff8291;
   --color-error-bg: #3a202b;
+  --color-success: #58d68d;
   --color-demo-bg: #29233a;
   --color-demo-border: #7354a0;
   --color-shadow: 0 24px 70px rgb(0 0 0 / 30%);
@@ -373,6 +375,11 @@ input:focus-visible {
   font-size: 16px;
 }
 
+.recovery-back-link:disabled {
+  cursor: wait;
+  opacity: .6;
+}
+
 .recovery-form {
   gap: 17px;
 }
@@ -411,6 +418,67 @@ input:focus-visible {
 
 .recovery-return-link {
   margin-top: 14px;
+}
+
+.otp-input-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(6px, 2vw, 10px);
+}
+
+.otp-input-cell {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  font-size: 20px;
+  font-weight: 700;
+  text-align: center;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.otp-input-cell:focus {
+  border-color: var(--color-blue);
+  box-shadow: 0 0 0 3px rgb(8 116 209 / 12%);
+  outline: 0;
+}
+
+.otp-input-grid.has-error .otp-input-cell {
+  border-color: var(--color-error);
+}
+
+.password-requirements {
+  display: grid;
+  gap: 7px;
+  margin: -7px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.password-requirements li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  transition: color 160ms ease;
+}
+
+.password-requirements li > span {
+  width: 14px;
+  flex: 0 0 14px;
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.password-requirements li.is-valid {
+  color: var(--color-success);
 }
 
 .form-field {
@@ -482,6 +550,11 @@ input:focus-visible {
 
 .password-visibility:hover {
   color: var(--color-blue);
+}
+
+.password-visibility:disabled {
+  cursor: wait;
+  opacity: .6;
 }
 
 .error-message,
@@ -1643,6 +1716,15 @@ input:focus-visible {
 
   .login-card-tools {
     margin-bottom: 16px;
+  }
+
+  .otp-input-grid {
+    gap: 5px;
+  }
+
+  .otp-input-cell {
+    min-height: 42px;
+    font-size: 18px;
   }
 
   .login-heading {

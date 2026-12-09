@@ -6,7 +6,7 @@ import {
   passwordRecoveryMessage,
 } from '../api/passwordRecoveryApi'
 
-export type RecoveryStep = 'request' | 'code'
+export type RecoveryStep = 'request' | 'code' | 'password'
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -34,18 +34,17 @@ export function useRecoverPassword() {
     setEmailError('')
   }
 
-  const requestCode = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
+  const sendCode = async () => {
     const normalizedEmail = email.trim().toLowerCase()
 
     if (!normalizedEmail) {
       setEmailError('Ingresa tu correo electrónico.')
-      return
+      return false
     }
 
     if (!emailPattern.test(normalizedEmail)) {
       setEmailError('Ingresa un correo electrónico válido.')
-      return
+      return false
     }
 
     setEmailError('')
@@ -56,22 +55,42 @@ export function useRecoverPassword() {
       setDemoCodeExpiresAt(response.demoCodeExpiresAt)
       setStep('code')
       showToast('Código enviado', 'success')
+      return true
     } catch (error) {
       if (axios.isAxiosError(error) && error.response?.status === 400) {
         setEmailError('Ingresa un correo electrónico válido.')
       } else if (!axios.isAxiosError(error)) {
         showToast('No fue posible enviar el código. Intenta de nuevo.')
       }
+      return false
     } finally {
       setIsSubmitting(false)
     }
   }
+
+  const requestCode = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    await sendCode()
+  }
+
+  const resendCode = () => sendCode()
 
   const returnToEmailStep = () => {
     setStep('request')
     setDemoCode(undefined)
     setDemoCodeExpiresAt(undefined)
   }
+
+  const clearRecoveryFlow = () => {
+    setEmailValue('')
+    setEmailError('')
+    setStep('request')
+    setDemoCode(undefined)
+    setDemoCodeExpiresAt(undefined)
+  }
+
+  const returnToCodeStep = () => setStep('code')
+  const continueToPasswordStep = () => setStep('password')
 
   return {
     email,
@@ -82,6 +101,10 @@ export function useRecoverPassword() {
     demoCode,
     genericResponse: passwordRecoveryMessage,
     requestCode,
+    resendCode,
     returnToEmailStep,
+    clearRecoveryFlow,
+    returnToCodeStep,
+    continueToPasswordStep,
   }
 }

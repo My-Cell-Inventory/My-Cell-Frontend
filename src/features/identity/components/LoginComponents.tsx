@@ -36,6 +36,8 @@ export function InputDocumento({ error, ...props }: InputDocumentoProps) {
 
 interface InputPasswordProps extends InputHTMLAttributes<HTMLInputElement> {
   error?: string
+  id?: string
+  label?: string
   inputRef?: Ref<HTMLInputElement>
   visible: boolean
   onToggleVisibility: () => void
@@ -43,6 +45,10 @@ interface InputPasswordProps extends InputHTMLAttributes<HTMLInputElement> {
 
 export function InputPassword({
   error,
+  id = 'password',
+  label = 'Contraseña',
+  autoComplete = 'current-password',
+  disabled = false,
   inputRef,
   visible,
   onToggleVisibility,
@@ -50,29 +56,31 @@ export function InputPassword({
 }: InputPasswordProps) {
   return (
     <div className="form-field">
-      <label htmlFor="password">Contraseña</label>
+      <label htmlFor={id}>{label}</label>
       <div className={`input-shell${error ? ' has-error' : ''}`}>
         <span className="input-icon lock-icon" aria-hidden="true">●</span>
         <input
           {...props}
           ref={inputRef}
-          id="password"
+          disabled={disabled}
+          id={id}
           type={visible ? 'text' : 'password'}
-          autoComplete="current-password"
+          autoComplete={autoComplete}
           aria-invalid={Boolean(error)}
-          aria-describedby={error ? 'password-error' : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
         />
         <button
           className="password-visibility"
           type="button"
+          disabled={disabled}
           onClick={onToggleVisibility}
-          aria-label={visible ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+          aria-label={`${visible ? 'Ocultar' : 'Mostrar'} ${label.toLowerCase()}`}
           aria-pressed={visible}
         >
           {visible ? 'Ocultar' : 'Ver'}
         </button>
       </div>
-      {error && <ErrorMessage id="password-error">{error}</ErrorMessage>}
+      {error && <ErrorMessage id={`${id}-error`}>{error}</ErrorMessage>}
     </div>
   )
 }

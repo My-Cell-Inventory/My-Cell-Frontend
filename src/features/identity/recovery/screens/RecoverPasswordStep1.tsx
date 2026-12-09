@@ -1,12 +1,10 @@
 import { useState } from 'react'
-import {
-  ButtonPrimary,
-  LoginCard,
-  Spinner,
-} from '../../components/LoginComponents'
+import { ButtonPrimary, LoginCard, Spinner } from '../../components/LoginComponents'
 import { ThemeToggleButton } from '../../../../shared/components/ThemeToggleButton'
 import { InputEmail } from '../components/InputEmail'
 import { useRecoverPassword } from '../hooks/useRecoverPassword'
+import { RecoverPasswordStep2 } from './RecoverPasswordStep2'
+import { RecoverPasswordStep3 } from './RecoverPasswordStep3'
 
 interface RecoverPasswordStep1Props {
   onBackToLogin: () => void
@@ -22,19 +20,50 @@ export function RecoverPasswordStep1({ onBackToLogin }: RecoverPasswordStep1Prop
     demoCode,
     genericResponse,
     requestCode,
+    resendCode,
     returnToEmailStep,
+    clearRecoveryFlow,
+    returnToCodeStep,
+    continueToPasswordStep,
   } = useRecoverPassword()
-  const [verificationCode, setVerificationCode] = useState('')
+  const [verifiedCode, setVerifiedCode] = useState('')
+  const [isCodeExpired, setIsCodeExpired] = useState(false)
 
   const goBackToLogin = () => {
     returnToEmailStep()
-    setVerificationCode('')
+    setVerifiedCode('')
+    setIsCodeExpired(false)
     onBackToLogin()
   }
 
   const goBackToEmailStep = () => {
     returnToEmailStep()
-    setVerificationCode('')
+    setVerifiedCode('')
+    setIsCodeExpired(false)
+  }
+
+  const handleCodeVerified = (code: string) => {
+    setVerifiedCode(code)
+    setIsCodeExpired(false)
+    continueToPasswordStep()
+  }
+
+  const handleCodeResend = async () => {
+    const sent = await resendCode()
+    if (sent) setIsCodeExpired(false)
+    return sent
+  }
+
+  const handleCodeExpired = () => {
+    setIsCodeExpired(true)
+    returnToCodeStep()
+  }
+
+  const handlePasswordUpdated = () => {
+    clearRecoveryFlow()
+    setVerifiedCode('')
+    setIsCodeExpired(false)
+    onBackToLogin()
   }
 
   return (
@@ -42,9 +71,14 @@ export function RecoverPasswordStep1({ onBackToLogin }: RecoverPasswordStep1Prop
       <div className="login-card-tools">
         <ThemeToggleButton />
       </div>
-      {step === 'request' ? (
+      {step === 'request' && (
         <>
-          <button className="recovery-back-link" type="button" onClick={goBackToLogin}>
+          <button
+            className="recovery-back-link"
+            type="button"
+            onClick={goBackToLogin}
+            disabled={isSubmitting}
+          >
             <span aria-hidden="true">←</span> Volver
           </button>
           <header className="login-heading">
@@ -72,57 +106,28 @@ export function RecoverPasswordStep1({ onBackToLogin }: RecoverPasswordStep1Prop
             Si el correo está registrado, recibirás instrucciones para continuar.
           </p>
         </>
-      ) : (
-        <section className="recovery-code-step" aria-labelledby="recovery-code-title">
-          <button
-            className="recovery-back-link"
-            type="button"
-            onClick={goBackToEmailStep}
-          >
-            <span aria-hidden="true">←</span> Cambiar correo
-          </button>
-          <header className="login-heading">
-            <p className="login-eyebrow">RECUPERACIÓN DE CUENTA · PASO 2</p>
-            <h2 id="recovery-code-title">Valida tu código</h2>
-            <p>{genericResponse}</p>
-          </header>
-          <div className="form-field">
-            <label htmlFor="recovery-code">Código de verificación</label>
-            <div className="input-shell">
-              <span className="input-icon" aria-hidden="true">#</span>
-              <input
-                id="recovery-code"
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                maxLength={6}
-                placeholder="000000"
-                value={verificationCode}
-                onChange={(event) => setVerificationCode(
-                  event.target.value.replace(/\D/g, '').slice(0, 6),
-                )}
-                autoComplete="one-time-code"
-                aria-label="Código de verificación de seis dígitos"
-              />
-            </div>
-          </div>
-          {demoCode && (
-            <div className="recovery-demo-code" role="status">
-              <span>CÓDIGO DEMO · VÁLIDO POR 10 MINUTOS</span>
-              <strong>{demoCode}</strong>
-            </div>
-          )}
-          <p className="session-note recovery-code-note">
-            Si no recibes el mensaje, revisa la bandeja de entrada y la carpeta de correo no deseado.
-          </p>
-          <button
-            className="forgot-password-link recovery-return-link"
-            type="button"
-            onClick={goBackToLogin}
-          >
-            Volver al inicio de sesión
-          </button>
-        </section>
+      )}
+      {step === 'code' && (
+        <RecoverPasswordStep2
+          email={email}
+          genericResponse={genericResponse}
+          demoCode={demoCode}
+          isResending={isSubmitting}
+          initiallyExpired={isCodeExpired}
+          onVerified={handleCodeVerified}
+          onResendCode={handleCodeResend}
+          onBackToEmail={goBackToEmailStep}
+          onBackToLogin={goBackToLogin}
+        />
+      )}
+      {step === 'password' && (
+        <RecoverPasswordStep3
+          email={email}
+          code={verifiedCode}
+          onSuccess={handlePasswordUpdated}
+          onBackToCode={returnToCodeStep}
+          onCodeExpired={handleCodeExpired}
+        />
       )}
     </LoginCard>
   )
