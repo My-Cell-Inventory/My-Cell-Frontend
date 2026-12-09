@@ -37,7 +37,7 @@ Los errores API se presentan mediante notificaciones globales: `403` indica que 
 
 La pantalla `Usuarios y permisos` está disponible para el Dueño Principal y para Dueños secundarios que reciban el módulo RF-1. Solo el Dueño Principal asigna módulos a Dueños secundarios; los Encargados no acceden a la gestión de usuarios ni a la bitácora. El registro demo conserva usuarios y eventos en `localStorage`. El formulario acepta Encargados y Dueños secundarios, requiere aceptar el aviso de mayoría de edad y asigna local a los Encargados.
 
-Al usar `VITE_DEMO_AUTH=false`, la interfaz espera `GET /usuarios` (`{ usuarios: [] }`), `POST /usuarios` (respuesta `201` con `id_usuario`), `PUT /usuarios/{id}`, `PATCH /usuarios/{id}/estado` y `GET /usuarios/bitacora` (`{ registros: [] }`). Para registrar, el cuerpo incluye `nombres`, `apellidos`, `numero_documento`, `email`, `rol`, `acepta_aviso` y, según el perfil, `tipo_dueno`, `modulos` o `local_asignado`. El backend debe validar los permisos y registrar las acciones en la bitácora.
+Al usar `VITE_DEMO_AUTH=false`, la interfaz espera `GET /usuarios` (`{ usuarios: [] }`), `GET /usuarios/{id}`, `POST /usuarios` (respuesta `201` con `id_usuario`), `PUT /usuarios/{id}` (respuesta `200`), `PATCH /usuarios/{id}/estado` y `GET /usuarios/bitacora` (`{ registros: [] }`). Para registrar, el cuerpo incluye `nombres`, `apellidos`, `numero_documento`, `email`, `rol`, `acepta_aviso` y, según el perfil, `tipo_dueno`, `modulos` o `local_asignado`. El backend debe validar los permisos y registrar las acciones en la bitácora.
 
 ## Scripts
 
