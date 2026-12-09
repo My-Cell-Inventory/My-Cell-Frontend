@@ -19,6 +19,7 @@ function getErrorStatus(error: unknown) {
 
 export function useLoginScreen() {
   const [documentNumber, setDocumentNumber] = useState('')
+  const [hasInvalidDocumentInput, setHasInvalidDocumentInput] = useState(false)
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -40,23 +41,45 @@ export function useLoginScreen() {
 
   const chooseDemoAccount = (accountDocument: string) => {
     setDocumentNumber(accountDocument)
+    setHasInvalidDocumentInput(false)
     setPassword(demoPassword)
     clearErrors()
   }
 
+  const updateDocumentNumber = (value: string) => {
+    const digitsOnlyValue = value.replace(/\D/g, '')
+    const hasNonDigit = digitsOnlyValue !== value
+    setDocumentNumber(digitsOnlyValue)
+    setHasInvalidDocumentInput(hasNonDigit)
+    setError('')
+    setToast('')
+    setFieldErrors((currentErrors) => ({
+      ...currentErrors,
+      documentNumber: hasNonDigit
+        ? 'El número de documento solo debe contener números.'
+        : '',
+    }))
+  }
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    const invalidDocumentAttempt = hasInvalidDocumentInput
     clearErrors()
 
     const trimmedDocument = documentNumber.trim()
-    if (!trimmedDocument || !password) {
-      const nextErrors = {
-        documentNumber: trimmedDocument ? '' : 'Ingresa tu número de documento.',
-        password: password ? '' : 'Ingresa tu contraseña.',
-      }
+    const nextErrors = {
+      documentNumber: invalidDocumentAttempt || (trimmedDocument && !/^\d+$/.test(trimmedDocument))
+        ? 'El número de documento solo debe contener números.'
+        : trimmedDocument
+          ? ''
+          : 'Ingresa tu número de documento.',
+      password: password ? '' : 'Ingresa tu contraseña.',
+    }
+
+    if (nextErrors.documentNumber || nextErrors.password) {
       setFieldErrors(nextErrors)
-      setError('Completa los campos requeridos.')
-      if (!trimmedDocument) {
+      setError('Completa o corrige los campos requeridos.')
+      if (nextErrors.documentNumber) {
         document.getElementById('document-number')?.focus()
       } else {
         passwordInputRef.current?.focus()
@@ -64,6 +87,7 @@ export function useLoginScreen() {
       return
     }
 
+    setHasInvalidDocumentInput(false)
     setIsSubmitting(true)
     try {
       const response = await identityApi.login({
@@ -87,11 +111,7 @@ export function useLoginScreen() {
         setPassword('')
         setError('Credenciales inválidas. Verifica tus datos e intenta de nuevo.')
         window.requestAnimationFrame(() => passwordInputRef.current?.focus())
-      } else if (status === 403) {
-        setError('El acceso fue rechazado. Comunícate con el administrador.')
-      } else if (status === 500) {
-        setToast('Ocurrió un error, intenta de nuevo')
-      } else {
+      } else if (status !== 403 && (!status || status < 500)) {
         setToast('No fue posible conectar. Intenta de nuevo.')
       }
     } finally {
@@ -99,17 +119,18 @@ export function useLoginScreen() {
     }
   }
 
+  const updatePassword = (value: string) => {
+    setPassword(value)
+    setError('')
+    setToast('')
+    setFieldErrors((currentErrors) => ({ ...currentErrors, password: '' }))
+  }
+
   return {
     documentNumber,
-    setDocumentNumber: (value: string) => {
-      setDocumentNumber(value)
-      clearErrors()
-    },
+    setDocumentNumber: updateDocumentNumber,
     password,
-    setPassword: (value: string) => {
-      setPassword(value)
-      clearErrors()
-    },
+    setPassword: updatePassword,
     showPassword,
     setShowPassword,
     isSubmitting,

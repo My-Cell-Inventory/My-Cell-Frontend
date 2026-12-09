@@ -518,7 +518,37 @@ input:focus-visible {
   animation: toast-enter 220ms ease-out both;
 }
 
-.toast > span {
+.toast-viewport {
+  position: fixed;
+  z-index: 1000;
+  top: max(20px, env(safe-area-inset-top));
+  right: max(20px, env(safe-area-inset-right));
+  display: flex;
+  width: min(420px, calc(100vw - 40px));
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.toast-viewport .toast {
+  position: relative;
+  z-index: auto;
+  inset: auto;
+  width: 100%;
+  max-width: none;
+  pointer-events: auto;
+  animation: toast-fade-in 220ms ease-out both;
+}
+
+.toast-error {
+  border-color: var(--color-error);
+}
+
+.toast-success {
+  border-color: #08a982;
+}
+
+.toast-icon {
   display: grid;
   width: 22px;
   height: 22px;
@@ -530,8 +560,86 @@ input:focus-visible {
   font-weight: 800;
 }
 
-.toast-success > span {
+.toast-success .toast-icon {
   background: #08a982;
+}
+
+.toast-message {
+  flex: 1;
+}
+
+.toast-dismiss {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  color: var(--color-muted);
+  background: transparent;
+  cursor: pointer;
+  font-size: 19px;
+}
+
+.toast-dismiss:hover {
+  color: var(--color-text);
+  background: var(--color-page);
+}
+
+.error-boundary-backdrop {
+  position: fixed;
+  z-index: 1100;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(8 14 29 / 62%);
+}
+
+.error-boundary-modal {
+  width: min(100%, 440px);
+  padding: 32px;
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  box-shadow: var(--color-shadow);
+  text-align: center;
+  animation: card-enter 220ms ease-out both;
+}
+
+.error-boundary-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  margin: 0 auto 15px;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--color-error);
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.error-boundary-modal .eyebrow {
+  color: var(--color-error);
+}
+
+.error-boundary-modal h1 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.error-boundary-modal > p:not(.eyebrow) {
+  margin: 12px 0 22px;
+  color: var(--color-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.error-boundary-modal .button-primary {
+  width: 100%;
 }
 
 .dashboard-page {
@@ -1278,6 +1386,16 @@ input:focus-visible {
   to { opacity: 1; transform: translateY(0); }
 }
 
+@keyframes toast-fade-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes toast-slide-up {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 @media (max-width: 900px) {
   .login-page {
     grid-template-columns: minmax(0, .9fr) minmax(430px, 1.1fr);
@@ -1552,6 +1670,22 @@ input:focus-visible {
 
   .dashboard-content {
     margin-top: 30px;
+  }
+
+  .toast-viewport {
+    top: auto;
+    right: max(16px, env(safe-area-inset-right));
+    bottom: max(16px, env(safe-area-inset-bottom));
+    left: max(16px, env(safe-area-inset-left));
+    width: auto;
+  }
+
+  .toast-viewport .toast {
+    animation-name: toast-slide-up;
+  }
+
+  .error-boundary-modal {
+    padding: 26px 21px;
   }
 
   .desktop-sidebar-toggle {
