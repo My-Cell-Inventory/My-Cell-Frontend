@@ -11,12 +11,11 @@ import {
   listManagedUsers,
   recordDemoAuditEntry,
   setManagedUserActive,
-  updateManagedUser,
-  UsersServiceError,
 } from '../api/usersService'
+import { EditUserDialog } from '../components/EditUserDialog'
 import { UserFormDialog } from '../components/UserFormDialog'
 import { useCreateUser } from '../hooks/useCreateUser'
-import type { ManagedUser, UserFormErrors, UserFormValues } from '../types'
+import type { ManagedUser, UserFormValues } from '../types'
 import { permissionModules } from '../types'
 
 type UserTab = 'owners' | 'managers'
@@ -39,18 +38,6 @@ function getEnabledModuleCodes(user: ManagedUser) {
     .map((module) => module.code)
 }
 
-function getServiceErrors(error: unknown): UserFormErrors {
-  if (error instanceof UsersServiceError) {
-    return {
-      ...error.fieldErrors,
-      form: error.status === 400 || error.status === 409
-        ? error.message
-        : 'No fue posible guardar los cambios. Intenta de nuevo.',
-    }
-  }
-  return { form: 'No fue posible guardar los cambios. Intenta de nuevo.' }
-}
-
 export function UsersPermissionsScreen() {
   const { user: actor } = useAuth()
   const { showToast } = useToast()
@@ -59,10 +46,8 @@ export function UsersPermissionsScreen() {
   const [activeTab, setActiveTab] = useState<UserTab>('owners')
   const [dialogMode, setDialogMode] = useState<DialogMode | null>(null)
   const [selectedUser, setSelectedUser] = useState<ManagedUser | undefined>()
-  const [dialogErrors, setDialogErrors] = useState<UserFormErrors>({})
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
-  const [isUpdating, setIsUpdating] = useState(false)
   const [pendingUserId, setPendingUserId] = useState<string | null>(null)
 
   const refreshUsers = useCallback(async () => {
@@ -110,67 +95,54 @@ export function UsersPermissionsScreen() {
 
   const openDialog = (mode: DialogMode, managedUser?: ManagedUser) => {
     clearErrors()
-    setDialogErrors({})
     setSelectedUser(managedUser)
     setDialogMode(mode)
   }
 
   const closeDialog = () => {
-    if (isCreating || isUpdating) return
+    if (isCreating) return
     setDialogMode(null)
     setSelectedUser(undefined)
-    setDialogErrors({})
   }
 
   const saveUser = async (values: UserFormValues) => {
-    setDialogErrors({})
+    const created = await createUser(values)
+    if (!created) return
+    setUsers((current) => [...current, created])
+    await recordDemoAuditEntry({
+      userName: actor.name,
+      userRole: actor.role,
+      store: values.role === 'ENCARGADO' ? values.assignedStore : 'Todos los locales',
+      action: 'Usuarios',
+      detail: `Registró a ${created.firstName} ${created.lastName} como ${getRoleName(created.role)}`,
+    })
+    showToast(
+      created.role === 'ENCARGADO' ? 'Encargado registrado' : 'Dueño registrado',
+      'success',
+    )
+    setDialogMode(null)
+    setSelectedUser(undefined)
+    void refreshUsers()
+  }
 
-    if (dialogMode === 'create') {
-      const created = await createUser(values)
-      if (!created) return
-      setUsers((current) => [...current, created])
-      await recordDemoAuditEntry({
-        userName: actor.name,
-        userRole: actor.role,
-        store: values.role === 'ENCARGADO' ? values.assignedStore : 'Todos los locales',
-        action: 'Usuarios',
-        detail: `Registró a ${created.firstName} ${created.lastName} como ${getRoleName(created.role)}`,
-      })
-      showToast(
-        created.role === 'ENCARGADO' ? 'Encargado registrado' : 'Dueño registrado',
-        'success',
-      )
-      setDialogMode(null)
-      setSelectedUser(undefined)
-      void refreshUsers()
-      return
-    }
-
-    if (!selectedUser) return
-    setIsUpdating(true)
-    try {
-      const updated = await updateManagedUser(selectedUser, values)
-      setUsers((current) => current.map((item) => item.id === updated.id ? updated : item))
-      await recordDemoAuditEntry({
-        userName: actor.name,
-        userRole: actor.role,
-        store: updated.assignedStore ?? 'Todos los locales',
-        action: 'Usuarios',
-        detail: dialogMode === 'modules'
-          ? `Actualizó los módulos de ${updated.firstName} ${updated.lastName}`
-          : `Editó los datos de ${updated.firstName} ${updated.lastName}`,
-      })
-      showToast(
-        dialogMode === 'modules' ? 'Módulos actualizados' : 'Usuario actualizado',
-        'success',
-      )
-      setDialogMode(null)
-      setSelectedUser(undefined)
-    } catch (error) {
-      setDialogErrors(getServiceErrors(error))
-    } finally {
-      setIsUpdating(false)
-    }
+  const handleUpdatedUser = async (updated: ManagedUser) => {
+    setUsers((current) => current.map((item) => item.id === updated.id ? updated : item))
+    await recordDemoAuditEntry({
+      userName: actor.name,
+      userRole: actor.role,
+      store: updated.assignedStore ?? 'Todos los locales',
+      action: 'Usuarios',
+      detail: dialogMode === 'modules'
+        ? `Actualizó los módulos de ${updated.firstName} ${updated.lastName}`
+        : `Editó los datos de ${updated.firstName} ${updated.lastName}`,
+    })
+    showToast(
+      dialogMode === 'modules' ? 'Módulos actualizados' : 'Usuario actualizado',
+      'success',
+    )
+    setDialogMode(null)
+    setSelectedUser(undefined)
+    void refreshUsers()
   }
 
   const toggleUserStatus = async (managedUser: ManagedUser) => {
@@ -390,15 +362,25 @@ export function UsersPermissionsScreen() {
       </p>
 
       {dialogMode && (
-        <UserFormDialog
-          actor={actor}
-          user={selectedUser}
-          focusPermissionsOnly={dialogMode === 'modules'}
-          isSubmitting={isCreating || isUpdating}
-          serverErrors={dialogMode === 'create' ? createErrors : dialogErrors}
-          onCancel={closeDialog}
-          onSubmit={(values) => void saveUser(values)}
-        />
+        dialogMode === 'create'
+          ? (
+            <UserFormDialog
+              actor={actor}
+              isSubmitting={isCreating}
+              serverErrors={createErrors}
+              onCancel={closeDialog}
+              onSubmit={(values) => void saveUser(values)}
+            />
+          )
+          : selectedUser && (
+            <EditUserDialog
+              actor={actor}
+              userId={selectedUser.id}
+              focusPermissionsOnly={dialogMode === 'modules'}
+              onCancel={closeDialog}
+              onSaved={(updated) => void handleUpdatedUser(updated)}
+            />
+          )
       )}
     </section>
   )

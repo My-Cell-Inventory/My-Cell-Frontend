@@ -135,6 +135,7 @@ export function UserFormDialog({
               {canChooseRole
                 ? (
                   <select
+                    name="role"
                     value={values.role}
                     onChange={(event) => updateValue(
                       'role',
@@ -153,6 +154,7 @@ export function UserFormDialog({
             <label className="users-form-field">
               <span>Nombres</span>
               <input
+                name="nombres"
                 autoComplete="given-name"
                 value={values.firstName}
                 onChange={(event) => updateValue('firstName', event.target.value)}
@@ -170,6 +172,7 @@ export function UserFormDialog({
             <label className="users-form-field">
               <span>Apellidos</span>
               <input
+                name="apellidos"
                 autoComplete="family-name"
                 value={values.lastName}
                 onChange={(event) => updateValue('lastName', event.target.value)}
@@ -187,6 +190,7 @@ export function UserFormDialog({
             <label className="users-form-field">
               <span>Número de documento</span>
               <input
+                name="numero_documento"
                 inputMode="numeric"
                 autoComplete="off"
                 value={values.documentNumber}
@@ -209,6 +213,7 @@ export function UserFormDialog({
             <label className="users-form-field">
               <span>Correo electrónico</span>
               <input
+                name="email"
                 type="email"
                 autoComplete="email"
                 value={values.email}
@@ -226,6 +231,7 @@ export function UserFormDialog({
               <label className="users-form-field users-form-field-wide">
                 <span>Local asignado</span>
                 <select
+                  name="local_asignado"
                   value={values.assignedStore}
                   onChange={(event) => updateValue('assignedStore', event.target.value)}
                   aria-invalid={Boolean(errors.assignedStore)}
@@ -251,6 +257,8 @@ export function UserFormDialog({
                 {permissionModules.map((module) => (
                   <label className="users-permission-option" key={module.code}>
                     <input
+                      name="modulos"
+                      value={module.code}
                       type="checkbox"
                       checked={isPermissionSelected(module.moduleKeys)}
                       onChange={(event) => updateValue(
@@ -281,6 +289,7 @@ export function UserFormDialog({
               </p>
               <label className="age-notice-accept">
                 <input
+                  name="acepta_aviso"
                   type="checkbox"
                   checked={values.acceptedAge}
                   onChange={(event) => updateValue('acceptedAge', event.target.checked)}

@@ -363,6 +363,22 @@ export async function listManagedUsers(): Promise<ManagedUser[]> {
   }
 }
 
+export async function getManagedUserDetail(userId: string): Promise<ManagedUser> {
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    const user = readDemoUsers().find((candidate) => candidate.id === userId)
+    if (!user) throw new UsersServiceError('No se encontró el usuario.', 404)
+    return user
+  }
+
+  try {
+    const { data } = await http.get<ApiManagedUser>(`/usuarios/${encodeURIComponent(userId)}`)
+    return mapApiUser(data)
+  } catch (error) {
+    throw parseApiErrors(error)
+  }
+}
+
 export async function createManagedUser(values: UserFormValues): Promise<ManagedUser> {
   if (isDemoAuthEnabled) {
     await waitForDemo()
