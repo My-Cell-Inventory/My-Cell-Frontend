@@ -14,7 +14,8 @@ interface ApiLoginResponse {
     id_usuario: number | string
     nombres: string
     apellidos: string
-    rol: 'dueno' | 'encargado'
+    rol: 'dueno' | 'dueno_principal' | 'dueno_secundario' | 'encargado'
+    tipo_dueno?: 'principal' | 'secundario'
     modulos: string[]
   }
 }
@@ -62,7 +63,11 @@ function mapApiProfile(
     id: String(user.id_usuario),
     documentNumber,
     name: [user.nombres, user.apellidos].filter(Boolean).join(' '),
-    role: user.rol === 'encargado' ? 'ENCARGADO' : 'DUEÑO_PRINCIPAL',
+    role: user.rol === 'encargado'
+      ? 'ENCARGADO'
+      : user.rol === 'dueno_secundario' || user.tipo_dueno === 'secundario'
+        ? 'DUEÑO_SECUNDARIO'
+        : 'DUEÑO_PRINCIPAL',
     enabledModules: user.modulos,
   }
 }

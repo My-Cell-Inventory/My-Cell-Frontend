@@ -35,6 +35,10 @@ La navegación autenticada filtra los módulos según el rol y `enabledModules` 
 
 Los errores API se presentan mediante notificaciones globales: `403` indica que la acción no está permitida, `401` cierra la sesión y vuelve al login, y los errores `5xx` muestran un mensaje para intentar de nuevo. El formulario de acceso valida campos requeridos y solo acepta dígitos en el número de documento. Los errores inesperados de renderizado muestran una opción para recargar la aplicación.
 
+La pantalla `Usuarios y permisos` está disponible para el Dueño Principal y para Dueños secundarios que reciban el módulo RF-1. Solo el Dueño Principal asigna módulos a Dueños secundarios; los Encargados no acceden a la gestión de usuarios ni a la bitácora. El registro demo conserva usuarios y eventos en `localStorage`. El formulario acepta Encargados y Dueños secundarios, requiere aceptar el aviso de mayoría de edad y asigna local a los Encargados.
+
+Al usar `VITE_DEMO_AUTH=false`, la interfaz espera `GET /usuarios` (`{ usuarios: [] }`), `POST /usuarios` (respuesta `201` con `id_usuario`), `PUT /usuarios/{id}`, `PATCH /usuarios/{id}/estado` y `GET /usuarios/bitacora` (`{ registros: [] }`). Para registrar, el cuerpo incluye `nombres`, `apellidos`, `numero_documento`, `email`, `rol`, `acepta_aviso` y, según el perfil, `tipo_dueno`, `modulos` o `local_asignado`. El backend debe validar los permisos y registrar las acciones en la bitácora.
+
 ## Scripts
 
 - `npm run dev`: servidor de desarrollo

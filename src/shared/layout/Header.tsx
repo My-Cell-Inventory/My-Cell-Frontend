@@ -2,6 +2,7 @@ import { ThemeToggleButton } from '../components/ThemeToggleButton'
 import { useColombiaDateTime } from '../hooks/useColombiaDateTime'
 
 interface HeaderProps {
+  pageTitle: string
   onToggleSidebar: () => void
   onToggleMobileMenu: () => void
   isSidebarCollapsed: boolean
@@ -39,6 +40,7 @@ function MenuToggleButton({
 }
 
 export function Header({
+  pageTitle,
   onToggleSidebar,
   onToggleMobileMenu,
   isSidebarCollapsed,
@@ -69,7 +71,7 @@ export function Header({
           onClick={onToggleMobileMenu}
         />
         <div className="header-page-title">
-          <p>Inicio</p>
+          <p>{pageTitle}</p>
           <time dateTime={iso}>{date}</time>
         </div>
       </div>
