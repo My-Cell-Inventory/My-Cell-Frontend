@@ -1,5 +1,8 @@
 import { http } from '../../../../shared/services/http'
-import { findDemoAccountByEmail } from '../../demo/demoCredentials'
+import {
+  findDemoAccountByEmail,
+  updateDemoPasswordForAccount,
+} from '../../demo/demoCredentials'
 import { isDemoAuthEnabled } from '../../demo/isDemoAuthEnabled'
 
 export interface PasswordRecoveryRequest {
@@ -8,26 +11,43 @@ export interface PasswordRecoveryRequest {
   demoCodeExpiresAt?: number
 }
 
+export interface PasswordRecoveryVerification {
+  valid: boolean
+}
+
+export class PasswordRecoveryApiError extends Error {
+  readonly status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'PasswordRecoveryApiError'
+    this.status = status
+  }
+}
+
 export const passwordRecoveryMessage =
   'Si el correo está registrado, recibirás un código de 6 dígitos.'
 
 interface DemoRecoveryCode {
   code: string
   expiresAt: number
+  verified: boolean
 }
 
 const demoRecoveryCodes = new Map<string, DemoRecoveryCode>()
 const codeValidityMs = 10 * 60 * 1000
 
-export function getDemoRecoveryCode(email: string) {
+function findDemoRecoveryCode(email: string) {
   const key = email.trim().toLowerCase()
   const recovery = demoRecoveryCodes.get(key)
-  if (!recovery) return undefined
-  if (recovery.expiresAt <= Date.now()) {
-    demoRecoveryCodes.delete(key)
-    return undefined
-  }
-  return recovery.code
+  if (!recovery) return { status: 'missing' as const }
+  if (recovery.expiresAt <= Date.now()) return { status: 'expired' as const, recovery }
+  return { status: 'active' as const, recovery }
+}
+
+export function getDemoRecoveryCode(email: string) {
+  const result = findDemoRecoveryCode(email)
+  return result.status === 'active' ? result.recovery.code : undefined
 }
 
 function createDemoCode() {
@@ -44,6 +64,7 @@ async function requestDemoCode(email: string): Promise<PasswordRecoveryRequest> 
     demoRecoveryCodes.set(account.email.toLowerCase(), {
       code,
       expiresAt,
+      verified: false,
     })
   }
 
@@ -54,11 +75,83 @@ async function requestDemoCode(email: string): Promise<PasswordRecoveryRequest> 
   }
 }
 
+async function verifyDemoCode(
+  email: string,
+  code: string,
+): Promise<PasswordRecoveryVerification> {
+  await new Promise((resolve) => setTimeout(resolve, 350))
+  const result = findDemoRecoveryCode(email)
+
+  if (result.status === 'expired') {
+    throw new PasswordRecoveryApiError('El código venció, solicita uno nuevo.', 410)
+  }
+  if (result.status !== 'active' || result.recovery.code !== code) {
+    throw new PasswordRecoveryApiError('Código incorrecto.', 400)
+  }
+
+  result.recovery.verified = true
+  return { valid: true }
+}
+
+async function resetDemoPassword(
+  email: string,
+  code: string,
+  newPassword: string,
+): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 350))
+  const result = findDemoRecoveryCode(email)
+
+  if (result.status === 'expired') {
+    throw new PasswordRecoveryApiError('El código venció, solicita uno nuevo.', 410)
+  }
+  if (
+    result.status !== 'active'
+    || !result.recovery.verified
+    || result.recovery.code !== code
+  ) {
+    throw new PasswordRecoveryApiError('Valida nuevamente el código de recuperación.', 400)
+  }
+
+  const account = findDemoAccountByEmail(email)
+  if (!account) {
+    throw new PasswordRecoveryApiError('No fue posible actualizar la contraseña.', 400)
+  }
+
+  updateDemoPasswordForAccount(account.id, newPassword)
+  demoRecoveryCodes.delete(email.trim().toLowerCase())
+}
+
 export const passwordRecoveryApi = {
   async requestCode(email: string): Promise<PasswordRecoveryRequest> {
     if (isDemoAuthEnabled) return requestDemoCode(email)
 
     await http.post<{ message: string }>('/auth/recover', { email })
     return { message: passwordRecoveryMessage }
+  },
+
+  async verifyCode(
+    email: string,
+    code: string,
+  ): Promise<PasswordRecoveryVerification> {
+    if (isDemoAuthEnabled) return verifyDemoCode(email, code)
+
+    const { data } = await http.post<PasswordRecoveryVerification>(
+      '/auth/verify-code',
+      { email, codigo: code },
+    )
+    if (!data.valid) {
+      throw new PasswordRecoveryApiError('Código incorrecto.', 400)
+    }
+    return data
+  },
+
+  async resetPassword(email: string, code: string, newPassword: string): Promise<void> {
+    if (isDemoAuthEnabled) return resetDemoPassword(email, code, newPassword)
+
+    await http.post('/auth/reset-password', {
+      email,
+      codigo: code,
+      nueva_contrasena: newPassword,
+    })
   },
 }

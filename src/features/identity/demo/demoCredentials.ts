@@ -6,6 +6,15 @@ export interface DemoAccount extends IdentityProfile {
 }
 
 export const demoPassword = 'demo1234'
+const demoPasswordOverrides = new Map<string, string>()
+
+export function getDemoPasswordForAccount(accountId: string) {
+  return demoPasswordOverrides.get(accountId) ?? demoPassword
+}
+
+export function updateDemoPasswordForAccount(accountId: string, password: string) {
+  demoPasswordOverrides.set(accountId, password)
+}
 
 export const demoAccounts: DemoAccount[] = [
   {

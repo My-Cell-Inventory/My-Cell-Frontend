@@ -10,9 +10,10 @@ function isLoginRequest(url?: string) {
   return path === 'auth/login' || path.endsWith('/auth/login')
 }
 
-function isRecoveryRequest(url?: string) {
+function isPasswordRecoveryRequest(url?: string) {
   const path = url?.split('?')[0].replace(/\/+$/, '') ?? ''
-  return path === 'auth/recover' || path.endsWith('/auth/recover')
+  return ['/auth/recover', '/auth/verify-code', '/auth/reset-password']
+    .some((endpoint) => path === endpoint.slice(1) || path.endsWith(endpoint))
 }
 
 function dispatchApiToast(message: string) {
@@ -43,7 +44,10 @@ http.interceptors.response.use(
       } else if (
         status && status >= 400
         && !isLoginRequest(error.config?.url)
-        && !(status === 400 && isRecoveryRequest(error.config?.url))
+        && !(
+          isPasswordRecoveryRequest(error.config?.url)
+          && (status === 400 || status === 410)
+        )
       ) {
         dispatchApiToast('No se pudo completar la solicitud. Revisa los datos e intenta de nuevo.')
       } else if (!error.response && !isLoginRequest(error.config?.url)) {

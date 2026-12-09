@@ -29,7 +29,7 @@ El acceso demo viene habilitado por defecto y no requiere que la API esté dispo
 
 Para conectar con FastAPI, define `VITE_DEMO_AUTH=false` en `.env.local`. No publiques el modo demo en un entorno real.
 
-La solicitud de recuperación demo acepta un correo con formato válido, muestra una respuesta genérica y genera un código de prueba de 6 dígitos en pantalla; los códigos asociados a cuentas demo tienen una vigencia de 10 minutos. No se envía correo. La interfaz permite llegar al paso de validación del código, pero la verificación y el cambio de contraseña quedan pendientes de definir en su historia correspondiente. En modo API, la solicitud usa `POST /auth/recover` con `{ email }`; la respuesta de la interfaz no revela si el correo está registrado.
+La recuperación demo muestra un código de prueba de 6 dígitos, válido por 10 minutos para las cuentas demo; no se envía correo. La nueva contraseña debe tener entre 8 y 15 caracteres e incluir mayúscula, minúscula y número. El cambio se conserva en memoria hasta recargar la aplicación. En modo API se usan `POST /auth/recover` (`{ email }`), `POST /auth/verify-code` (`{ email, codigo }`) y `POST /auth/reset-password` (`{ email, codigo, nueva_contrasena }`). La respuesta de solicitud es genérica y no revela si el correo está registrado.
 
 La navegación autenticada filtra los módulos según el rol y `enabledModules` de la sesión; las rutas directas se vuelven a comprobar en la interfaz y la API sigue siendo autoridad. El tema claro/oscuro se guarda en `localStorage` con la clave `my-cell-theme`. Los inicios no muestran cifras hasta conectar el servicio de resumen.
 

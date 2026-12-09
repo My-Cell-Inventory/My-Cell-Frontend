@@ -2,7 +2,12 @@ import { useRef, useState, type FormEvent } from 'react'
 import axios from 'axios'
 import { useNavigate } from 'react-router-dom'
 import { identityApi, IdentityApiError } from '../api/identityApi'
-import { demoAccounts, demoPassword } from '../demo/demoCredentials'
+import {
+  demoAccounts,
+  demoPassword,
+  findDemoAccountByDocument,
+  getDemoPasswordForAccount,
+} from '../demo/demoCredentials'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { dashboardPathForRole } from '../../../shared/constants/routes'
 
@@ -42,7 +47,8 @@ export function useLoginScreen() {
   const chooseDemoAccount = (accountDocument: string) => {
     setDocumentNumber(accountDocument)
     setHasInvalidDocumentInput(false)
-    setPassword(demoPassword)
+    const account = findDemoAccountByDocument(accountDocument)
+    setPassword(account ? getDemoPasswordForAccount(account.id) : demoPassword)
     clearErrors()
   }
 

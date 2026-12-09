@@ -1,7 +1,7 @@
 import { http } from '../../../shared/services/http'
 import {
-  demoPassword,
   findDemoAccountByDocument,
+  getDemoPasswordForAccount,
 } from '../demo/demoCredentials'
 import { isDemoAuthEnabled } from '../demo/isDemoAuthEnabled'
 import type { IdentityProfile, LoginRequest, LoginResponse } from '../types'
@@ -47,7 +47,7 @@ async function loginWithDemo(payload: LoginRequest): Promise<LoginResponse> {
   }
 
   const account = findDemoAccountByDocument(payload.numeroDocumento.trim())
-  if (!account || payload.contrasena !== demoPassword) {
+  if (!account || payload.contrasena !== getDemoPasswordForAccount(account.id)) {
     throw new IdentityApiError('Credenciales inválidas.', 401)
   }
 

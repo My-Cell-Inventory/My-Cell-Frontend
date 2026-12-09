@@ -168,7 +168,7 @@ export function LoginScreen() {
                       </button>
                     ))}
                   </div>
-                  <p>Contraseña para todas: <strong>demo1234</strong></p>
+                  <p>Contraseña inicial: <strong>demo1234</strong>. Si ya la cambiaste, usa la nueva.</p>
                 </section>
 
                 <p className="session-note">
