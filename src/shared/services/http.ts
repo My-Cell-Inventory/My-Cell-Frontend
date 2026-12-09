@@ -3,7 +3,6 @@ import axios from 'axios'
 export const http = axios.create({
   baseURL: import.meta.env.VITE_API_URL ?? '/api',
   headers: { 'Content-Type': 'application/json' },
-  withCredentials: true,
 })
 
 http.interceptors.request.use((config) => {
@@ -16,12 +15,15 @@ http.interceptors.request.use((config) => {
 
 http.interceptors.response.use(
   (response) => response,
-  (error) => {
-    if (error.response?.status === 401) {
-      localStorage.removeItem('mycell_access_token')
-      localStorage.removeItem('mycell_user')
-      sessionStorage.setItem('mycell_session_expired', 'true')
-      window.dispatchEvent(new CustomEvent('mycell:session-expired'))
+  (error: unknown) => {
+    if (axios.isAxiosError(error)) {
+      if (error.response?.status === 401) {
+        window.dispatchEvent(new CustomEvent('mycell:session-expired'))
+      } else if (error.response?.status === 403) {
+        window.dispatchEvent(new CustomEvent('mycell:access-denied', {
+          detail: { url: error.config?.url },
+        }))
+      }
     }
     return Promise.reject(error)
   },

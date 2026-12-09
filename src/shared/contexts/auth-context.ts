@@ -3,8 +3,10 @@ import type { AuthUser } from '../types/auth'
 
 export interface AuthContextValue {
   user: AuthUser | null
-  login: (user: AuthUser, accessToken?: string, expiresAt?: string) => void
-  logout: () => void
+  logoutNotice: { message: string; variant: 'success' | 'error' } | null
+  login: (user: AuthUser, token: string, expiresAt?: string) => void
+  logout: (notice?: AuthContextValue['logoutNotice']) => void
+  clearLogoutNotice: () => void
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

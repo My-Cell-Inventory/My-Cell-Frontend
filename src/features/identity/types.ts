@@ -1,20 +1,22 @@
+import type { AuthRole } from '../../shared/types/auth'
+
+export type IdentityRole = AuthRole
+
 export interface LoginRequest {
   numeroDocumento: string
-  password: string
+  contrasena: string
 }
 
-export interface AuthProfile {
+export interface IdentityProfile {
   id: string
   documentNumber: string
   name: string
-  role: 'DUEÑO_PRINCIPAL' | 'DUEÑO_SECUNDARIO' | 'ENCARGADO'
-  storeId?: string
+  role: IdentityRole
   enabledModules: string[]
-  permissions: string[]
 }
 
 export interface LoginResponse {
-  accessToken?: string
+  token: string
   expiresAt?: string
-  user: AuthProfile
+  usuario: IdentityProfile
 }

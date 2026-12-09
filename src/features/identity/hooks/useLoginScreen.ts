@@ -1,17 +1,21 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
+import axios from 'axios'
 import { useNavigate } from 'react-router-dom'
-import { AxiosError } from 'axios'
-import { identityApi } from '../api/identityApi'
+import { identityApi, IdentityApiError } from '../api/identityApi'
+import { demoAccounts, demoPassword } from '../demo/demoCredentials'
 import { useAuth } from '../../../shared/hooks/useAuth'
-import { routes } from '../../../shared/constants/routes'
-import type { AuthProfile } from '../types'
-import {
-  demoAccounts,
-  findDemoAccountByDocument,
-  verifyDemoPassword,
-} from '../demo/demoCredentials'
+import { dashboardPathForRole } from '../../../shared/constants/routes'
 
-const isDemoEnabled = import.meta.env.VITE_DEMO_AUTH !== 'false'
+interface FieldErrors {
+  documentNumber: string
+  password: string
+}
+
+function getErrorStatus(error: unknown) {
+  if (error instanceof IdentityApiError) return error.status
+  if (axios.isAxiosError(error)) return error.response?.status
+  return undefined
+}
 
 export function useLoginScreen() {
   const [documentNumber, setDocumentNumber] = useState('')
@@ -19,123 +23,76 @@ export function useLoginScreen() {
   const [showPassword, setShowPassword] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState('')
-  const [fieldErrors, setFieldErrors] = useState({ documentNumber: '', password: '' })
-  const errorTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [toast, setToast] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({
+    documentNumber: '',
+    password: '',
+  })
+  const passwordInputRef = useRef<HTMLInputElement>(null)
   const { login } = useAuth()
   const navigate = useNavigate()
 
-  useEffect(() => () => {
-    if (errorTimeout.current) clearTimeout(errorTimeout.current)
-  }, [])
-
-  const clearError = () => {
-    if (errorTimeout.current) clearTimeout(errorTimeout.current)
+  const clearErrors = () => {
     setError('')
+    setToast('')
     setFieldErrors({ documentNumber: '', password: '' })
   }
 
-  const showError = (
-    message: string,
-    fields: Partial<typeof fieldErrors> = {},
-  ) => {
-    if (errorTimeout.current) clearTimeout(errorTimeout.current)
-    setError(message)
-    setFieldErrors({ documentNumber: '', password: '', ...fields })
-    errorTimeout.current = setTimeout(() => {
-      setError('')
-      setFieldErrors({ documentNumber: '', password: '' })
-      errorTimeout.current = null
-    }, 5000)
-  }
-
-  const updateDocumentNumber = (value: string) => {
-    setDocumentNumber(value)
-    clearError()
-  }
-
-  const updatePassword = (value: string) => {
-    setPassword(value)
-    clearError()
-  }
-
-  const authenticateProfile = (profile: AuthProfile, accessToken?: string, expiresAt?: string) => {
-    login({
-      id: profile.id,
-      name: profile.name,
-      documentNumber: profile.documentNumber,
-      role: profile.role,
-      storeId: profile.storeId,
-      enabledModules: profile.enabledModules,
-      permissions: profile.permissions,
-    }, accessToken, expiresAt)
-    sessionStorage.removeItem('mycell_session_expired')
-    navigate(profile.role === 'ENCARGADO' ? routes.manager.root : routes.owner.root)
-  }
-
-  const submitDemo = (role: AuthProfile['role'], document: string) => {
-    if (!isDemoEnabled) return
-    const account = findDemoAccountByDocument(document)
-    if (account?.role === role) authenticateProfile(account)
+  const chooseDemoAccount = (accountDocument: string) => {
+    setDocumentNumber(accountDocument)
+    setPassword(demoPassword)
+    clearErrors()
   }
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    clearError()
+    clearErrors()
 
     const trimmedDocument = documentNumber.trim()
-    if (!trimmedDocument && !password) {
-      showError('Ingresa tu número de documento y tu contraseña.', {
-        documentNumber: 'Ingresa tu número de documento.',
-        password: 'Ingresa tu contraseña.',
-      })
-      document.getElementById('document-number')?.focus()
-      return
-    }
-    if (!trimmedDocument) {
-      showError('Ingresa tu número de documento.', {
-        documentNumber: 'Este campo es obligatorio.',
-      })
-      document.getElementById('document-number')?.focus()
-      return
-    }
-    if (!password) {
-      showError('Ingresa tu contraseña.', { password: 'Este campo es obligatorio.' })
-      document.getElementById('password')?.focus()
-      return
-    }
-
-    if (isDemoEnabled) {
-      const demoAccount = findDemoAccountByDocument(trimmedDocument)
-      if (!demoAccount || !verifyDemoPassword(demoAccount.email, password)) {
-        showError('El número de documento o la contraseña no coinciden con una cuenta demo.')
-        return
+    if (!trimmedDocument || !password) {
+      const nextErrors = {
+        documentNumber: trimmedDocument ? '' : 'Ingresa tu número de documento.',
+        password: password ? '' : 'Ingresa tu contraseña.',
       }
-      submitDemo(demoAccount.role, demoAccount.documentNumber)
+      setFieldErrors(nextErrors)
+      setError('Completa los campos requeridos.')
+      if (!trimmedDocument) {
+        document.getElementById('document-number')?.focus()
+      } else {
+        passwordInputRef.current?.focus()
+      }
       return
     }
 
     setIsSubmitting(true)
     try {
       const response = await identityApi.login({
-        numeroDocumento: documentNumber.trim(),
-        password,
+        numeroDocumento: trimmedDocument,
+        contrasena: password,
       })
-      authenticateProfile(response.user, response.accessToken, response.expiresAt)
+      login(response.usuario, response.token, response.expiresAt)
+      navigate(dashboardPathForRole(response.usuario.role), {
+        replace: true,
+        state: { welcome: `¡Bienvenido a MY CELL, ${response.usuario.name}!` },
+      })
     } catch (caughtError) {
-      if (caughtError instanceof AxiosError) {
-        if (caughtError.response?.status === 401) {
-          showError('El número de documento o la contraseña son incorrectos.')
-        } else if (caughtError.response?.status === 403) {
-          showError('Tu cuenta no está habilitada. Comunícate con el Dueño.')
-        } else if (caughtError.response?.status === 422) {
-          showError('Revisa el número de documento y la contraseña.')
-        } else if (!caughtError.response) {
-          showError('No fue posible conectar con la API. Activa el modo demo para ingresar mientras está disponible.')
-        } else {
-          showError('No fue posible iniciar sesión. Intenta nuevamente.')
-        }
+      const status = getErrorStatus(caughtError)
+      if (status === 400) {
+        setError('Revisa los datos ingresados.')
+        setFieldErrors({
+          documentNumber: 'Verifica el número de documento.',
+          password: 'Verifica la contraseña.',
+        })
+      } else if (status === 401) {
+        setPassword('')
+        setError('Credenciales inválidas. Verifica tus datos e intenta de nuevo.')
+        window.requestAnimationFrame(() => passwordInputRef.current?.focus())
+      } else if (status === 403) {
+        setError('El acceso fue rechazado. Comunícate con el administrador.')
+      } else if (status === 500) {
+        setToast('Ocurrió un error, intenta de nuevo')
       } else {
-        showError('No fue posible iniciar sesión. Intenta nuevamente.')
+        setToast('No fue posible conectar. Intenta de nuevo.')
       }
     } finally {
       setIsSubmitting(false)
@@ -144,16 +101,24 @@ export function useLoginScreen() {
 
   return {
     documentNumber,
-    setDocumentNumber: updateDocumentNumber,
+    setDocumentNumber: (value: string) => {
+      setDocumentNumber(value)
+      clearErrors()
+    },
     password,
-    setPassword: updatePassword,
+    setPassword: (value: string) => {
+      setPassword(value)
+      clearErrors()
+    },
     showPassword,
     setShowPassword,
     isSubmitting,
     error,
+    toast,
     fieldErrors,
+    passwordInputRef,
     submit,
-    submitDemo,
+    chooseDemoAccount,
     demoAccounts,
   }
 }

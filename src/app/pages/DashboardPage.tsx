@@ -1,30 +1,90 @@
-import { formatCurrency } from '../../shared/utils/format'
+import { useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useAuth } from '../../shared/hooks/useAuth'
+import { Toast } from '../../features/identity/components/LoginComponents'
+import { useLogout } from '../../features/identity/hooks/useLogout'
+import { DrawerMobile } from '../../shared/layout/DrawerMobile'
+import { Header } from '../../shared/layout/Header'
+import { Sidebar } from '../../shared/layout/Sidebar'
+import { getQuickActions } from '../../shared/layout/navigationConfig'
+
+interface DashboardLocationState {
+  welcome?: string
+}
 
 export function DashboardPage() {
-  const cards = [
-    { label: 'Ventas de hoy', value: formatCurrency(2450000), detail: '32 ventas' },
-    { label: 'Productos registrados', value: '1.248', detail: '18 pendientes' },
-    { label: 'Stock bajo', value: '27', detail: 'Requieren compra' },
-    { label: 'Caja actual', value: formatCurrency(860000), detail: 'Sin diferencias' },
-  ]
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  const { endSession, isLoggingOut } = useLogout()
+  const location = useLocation()
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
+  const locationState = location.state as DashboardLocationState | null
+  const welcome = locationState?.welcome ?? ''
+
+  useEffect(() => {
+    if (!welcome) return
+
+    const timeout = window.setTimeout(
+      () => navigate(location.pathname, { replace: true, state: null }),
+      3500,
+    )
+    return () => window.clearTimeout(timeout)
+  }, [location.pathname, navigate, welcome])
+
+  if (!user) return null
+  const quickActions = getQuickActions(user)
 
   return (
-    <section className="feature-page">
-      <div className="page-heading">
-        <div><p className="eyebrow">Resumen general</p><h1>Buenos dias</h1></div>
-        <button className="primary-button compact" type="button">Nueva venta</button>
+    <div className="dashboard-page">
+      {welcome && <Toast message={welcome} variant="success" />}
+      <div className={`dashboard-shell${isSidebarCollapsed ? ' is-sidebar-collapsed' : ''}`}>
+        <DrawerMobile
+          isOpen={isMobileMenuOpen}
+          onClose={() => setIsMobileMenuOpen(false)}
+        >
+          <Sidebar
+            user={user}
+            isCollapsed={isSidebarCollapsed}
+            isLoggingOut={isLoggingOut}
+            onLogout={() => void endSession('manual')}
+            onNavigate={() => setIsMobileMenuOpen(false)}
+          />
+        </DrawerMobile>
+        <main className="dashboard-main">
+          <Header
+            onToggleSidebar={() => setIsSidebarCollapsed((isCollapsed) => !isCollapsed)}
+            onToggleMobileMenu={() => setIsMobileMenuOpen((isOpen) => !isOpen)}
+            isSidebarCollapsed={isSidebarCollapsed}
+            isMenuOpen={isMobileMenuOpen}
+          />
+          <section className="dashboard-content" aria-labelledby="quick-actions-title">
+            <h1 id="quick-actions-title">Accesos rápidos</h1>
+            {quickActions.length > 0 && (
+              <div className="quick-action-grid">
+                {quickActions.map((action) => {
+                  const target = user.role === 'ENCARGADO'
+                    ? action.managerPath
+                    : action.ownerPath
+                  if (!target) return null
+
+                  return (
+                    <Link
+                      className={`quick-action-card tone-${action.tone}`}
+                      key={action.key}
+                      to={target}
+                      onClick={() => setIsMobileMenuOpen(false)}
+                    >
+                      <span className="quick-action-icon" aria-hidden="true">{action.icon}</span>
+                      <span>{action.label}</span>
+                    </Link>
+                  )
+                })}
+              </div>
+            )}
+          </section>
+        </main>
       </div>
-      <div className="metric-grid">
-        {cards.map((card) => (
-          <article className="metric-card" key={card.label}>
-            <p>{card.label}</p><strong>{card.value}</strong><span>{card.detail}</span>
-          </article>
-        ))}
-      </div>
-      <div className="dashboard-grid">
-        <article className="panel"><div className="panel-heading"><h2>Ventas recientes</h2><button type="button">Ver todas</button></div></article>
-        <article className="panel"><div className="panel-heading"><h2>Alertas</h2></div><ul className="alert-list"><li><b>Stock bajo</b><span>27 productos necesitan reposicion</span></li><li><b>Caja</b><span>La caja del dia no presenta diferencias</span></li></ul></article>
-      </div>
-    </section>
+    </div>
   )
 }

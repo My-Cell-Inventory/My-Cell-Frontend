@@ -1,15 +1,10 @@
-export type UserRole =
-  | 'DUEÑO_PRINCIPAL'
-  | 'DUEÑO_SECUNDARIO'
-  | 'ENCARGADO'
+export type AuthRole = 'DUEÑO_PRINCIPAL' | 'DUEÑO_SECUNDARIO' | 'ENCARGADO'
 
 export interface AuthUser {
   id: string
-  name: string
   documentNumber: string
-  role: UserRole
-  storeId?: string
-  expiresAt?: string
+  name: string
+  role: AuthRole
   enabledModules: string[]
-  permissions: string[]
+  expiresAt?: string
 }

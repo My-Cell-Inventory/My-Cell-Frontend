@@ -1,45 +1,56 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { SESSION_ACTIVITY_STORAGE_KEY } from '../auth/constants'
 import type { AuthUser } from '../types/auth'
-import { AuthContext } from './auth-context'
+import { AuthContext, type AuthContextValue } from './auth-context'
 
-export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(() => {
-    const saved = localStorage.getItem('mycell_user')
-    return saved ? JSON.parse(saved) as AuthUser : null
-  })
+function readStoredUser(): AuthUser | null {
+  const storedUser = localStorage.getItem('mycell_user')
+  if (!storedUser) return null
 
-  useEffect(() => {
-    const expireSession = () => setUser(null)
-    window.addEventListener('mycell:session-expired', expireSession)
-    return () => window.removeEventListener('mycell:session-expired', expireSession)
-  }, [])
-
-  useEffect(() => {
-    if (!user?.expiresAt) return
-    const delay = new Date(user.expiresAt).getTime() - Date.now()
-    if (delay <= 0) {
-      window.dispatchEvent(new CustomEvent('mycell:session-expired'))
-      return
-    }
-    const timeout = window.setTimeout(() => {
-      window.dispatchEvent(new CustomEvent('mycell:session-expired'))
-    }, delay)
-    return () => window.clearTimeout(timeout)
-  }, [user])
-
-  const login = (nextUser: AuthUser, accessToken?: string, expiresAt?: string) => {
-    const authenticatedUser = { ...nextUser, expiresAt }
-    localStorage.setItem('mycell_user', JSON.stringify(authenticatedUser))
-    if (accessToken) localStorage.setItem('mycell_access_token', accessToken)
-    setUser(authenticatedUser)
-  }
-
-  const logout = () => {
+  try {
+    return JSON.parse(storedUser) as AuthUser
+  } catch {
     localStorage.removeItem('mycell_user')
     localStorage.removeItem('mycell_access_token')
-    setUser(null)
+    return null
   }
+}
 
-  const value = { user, login, logout }
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(readStoredUser)
+  const [logoutNotice, setLogoutNotice] = useState<AuthContextValue['logoutNotice']>(null)
+
+  const login = useCallback((profile: AuthUser, token: string, expiresAt?: string) => {
+    const nextUser = { ...profile, expiresAt }
+    localStorage.setItem('mycell_user', JSON.stringify(nextUser))
+    localStorage.setItem('mycell_access_token', token)
+    localStorage.setItem(SESSION_ACTIVITY_STORAGE_KEY, String(Date.now()))
+    setUser(nextUser)
+    setLogoutNotice(null)
+  }, [])
+
+  const logout = useCallback((notice: AuthContextValue['logoutNotice'] = null) => {
+    localStorage.removeItem('mycell_user')
+    localStorage.removeItem('mycell_access_token')
+    localStorage.removeItem(SESSION_ACTIVITY_STORAGE_KEY)
+    setUser(null)
+    setLogoutNotice(notice)
+  }, [])
+
+  const clearLogoutNotice = useCallback(() => setLogoutNotice(null), [])
+
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      logout({ message: 'Tu sesión ya no está activa.', variant: 'error' })
+    }
+
+    window.addEventListener('mycell:session-expired', handleSessionExpired)
+    return () => window.removeEventListener('mycell:session-expired', handleSessionExpired)
+  }, [logout])
+
+  return (
+    <AuthContext.Provider value={{ user, logoutNotice, login, logout, clearLogoutNotice }}>
+      {children}
+    </AuthContext.Provider>
+  )
 }

@@ -1,10 +1,24 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { routes } from '../../../shared/constants/routes'
-import { setSlideDirection } from '../../../shared/utils/slideTransition'
+import { useEffect } from 'react'
+import {
+  ButtonPrimary,
+  InputDocumento,
+  InputPassword,
+  LoginCard,
+  Spinner,
+  Toast,
+} from '../components/LoginComponents'
 import { useLoginScreen } from '../hooks/useLoginScreen'
+import { ThemeToggleButton } from '../../../shared/components/ThemeToggleButton'
+import { useAuth } from '../../../shared/hooks/useAuth'
+
+const productHighlights = [
+  'Stock calculado automáticamente con cada carga y venta',
+  'Cierre de caja diario con alertas de diferencia',
+  'Cambios, garantías y dañados con responsable',
+]
 
 export function LoginScreen() {
+  const { logoutNotice, clearLogoutNotice } = useAuth()
   const {
     documentNumber,
     setDocumentNumber,
@@ -14,123 +28,114 @@ export function LoginScreen() {
     setShowPassword,
     isSubmitting,
     error,
+    toast,
     fieldErrors,
+    passwordInputRef,
     submit,
-    submitDemo,
+    chooseDemoAccount,
     demoAccounts,
   } = useLoginScreen()
-  const [sessionMessage] = useState(() =>
-    sessionStorage.getItem('mycell_session_expired') === 'true'
-      ? 'Tu sesión venció por inactividad.'
-      : '',
-  )
-  const demoEnabled = import.meta.env.VITE_DEMO_AUTH !== 'false'
+
+  useEffect(() => {
+    if (!logoutNotice) return
+    const timeout = window.setTimeout(clearLogoutNotice, 4000)
+    return () => window.clearTimeout(timeout)
+  }, [clearLogoutNotice, logoutNotice])
 
   return (
-    <main className="auth-shell">
-      <section className="auth-brand" aria-label="Presentacion de MY CELL">
-        <img className="auth-logo" src="/mycell-logo.png" alt="MY CELL Tecnología" />
-        <div className="auth-brand-copy">
-          <h1>Tu mercancía, ventas y caja, local por local.</h1>
-          <p>Sistema de inventario de MY CELL Tecnología. Controla lo que entra y sale y conoce tus ganancias y pérdidas.</p>
-          <ul className="auth-benefits">
-            <li><span aria-hidden="true">✓</span>Stock calculado automáticamente con cada carga y venta</li>
-            <li><span aria-hidden="true">✓</span>Cierre de caja diario con alertas de diferencia</li>
-            <li><span aria-hidden="true">✓</span>Cambios, garantías y dañados con responsable</li>
+    <main className="login-page">
+      {logoutNotice && (
+        <Toast message={logoutNotice.message} variant={logoutNotice.variant} />
+      )}
+      {toast && <Toast message={toast} />}
+      <section className="login-intro" aria-label="Información de MY CELL">
+        <a className="brand-lockup" href="/" aria-label="MY CELL Tecnología">
+          <img src="/mycell-mark.png" alt="" />
+          <span className="brand-wordmark">
+            <strong>MY CELL</strong>
+            <small>TECNOLOGÍA</small>
+          </span>
+        </a>
+
+        <div className="intro-copy">
+          <p className="intro-kicker">INVENTARIO Y OPERACIÓN</p>
+          <h1>Tu mercancía,<br />ventas y caja,<br />local por local.</h1>
+          <p className="intro-description">
+            Sistema de inventario de MY CELL Tecnología. Controla lo que entra
+            y sale, y conoce tus ganancias y pérdidas.
+          </p>
+          <ul className="intro-highlights">
+            {productHighlights.map((highlight) => (
+              <li key={highlight}>
+                <span aria-hidden="true">✓</span>
+                {highlight}
+              </li>
+            ))}
           </ul>
         </div>
+        <p className="intro-footer">MY CELL Tecnología · Gestión clara para crecer</p>
       </section>
 
-      <section className="auth-form-area">
-        <div className="auth-card">
-          <div className="mobile-brand">
-            <img className="auth-logo" src="/mycell-logo.png" alt="MY CELL Tecnología" />
+      <section className="login-panel" aria-label="Acceso al sistema">
+        <LoginCard>
+          <div className="login-card-tools">
+            <ThemeToggleButton />
           </div>
-          <h2>Inicia sesión</h2>
-          <p className="auth-description">Ingresa con tu número de documento y contraseña.</p>
+          <header className="login-heading">
+            <p className="login-eyebrow">BIENVENIDO DE NUEVO</p>
+            <h2>Inicia sesión</h2>
+            <p>Ingresa con tu número de documento y contraseña.</p>
+          </header>
 
-          {sessionMessage && <div className="form-alert info" role="status">{sessionMessage}</div>}
-          {error && <div className="form-alert error" role="alert">{error}</div>}
-
-          <form onSubmit={submit} className="auth-form" noValidate>
-            <label htmlFor="document-number">
-              Número de documento
-              <div className={`input-with-icon${fieldErrors.documentNumber ? ' has-error' : ''}`}>
-                <span aria-hidden="true">ID</span>
-                <input
-                  id="document-number"
-                  name="documentNumber"
-                  inputMode="numeric"
-                  autoComplete="username"
-                  placeholder="Ej. 52123456"
-                  value={documentNumber}
-                  onChange={(event) => setDocumentNumber(event.target.value)}
-                  disabled={isSubmitting}
-                  aria-invalid={Boolean(fieldErrors.documentNumber)}
-                  aria-describedby={fieldErrors.documentNumber ? 'document-number-error' : undefined}
-                />
-              </div>
-              {fieldErrors.documentNumber && <span className="field-error" id="document-number-error">{fieldErrors.documentNumber}</span>}
-            </label>
-
-            <label htmlFor="password">
-              Contraseña
-              <div className={`input-with-icon${fieldErrors.password ? ' has-error' : ''}`}>
-                <span aria-hidden="true">●</span>
-                <input
-                  id="password"
-                  name="password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  disabled={isSubmitting}
-                  aria-invalid={Boolean(fieldErrors.password)}
-                  aria-describedby={fieldErrors.password ? 'password-error' : undefined}
-                />
-                <button
-                  className="password-toggle"
-                  type="button"
-                  aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                  aria-pressed={showPassword}
-                  onClick={() => setShowPassword(!showPassword)}
-                >
-                  {showPassword ? 'Ocultar' : 'Mostrar'}
-                </button>
-              </div>
-              {fieldErrors.password && <span className="field-error" id="password-error">{fieldErrors.password}</span>}
-            </label>
-
-            <button className="primary-button login-button" type="submit" disabled={isSubmitting}>
-              {isSubmitting ? 'Ingresando...' : 'Ingresar'}
-            </button>
-            <div className="forgot-password-link">
-              <Link
-                to={routes.auth.passwordRecovery}
-                viewTransition
-                onClick={() => setSlideDirection('forward')}
-              >
-                ¿Olvidaste tu contraseña?
-              </Link>
-            </div>
+          <form className="login-form" onSubmit={submit} noValidate>
+            <InputDocumento
+              value={documentNumber}
+              onChange={(event) => setDocumentNumber(event.target.value)}
+              placeholder="Ej. 52123456"
+              error={fieldErrors.documentNumber}
+              disabled={isSubmitting}
+            />
+            <InputPassword
+              inputRef={passwordInputRef}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="Ingresa tu contraseña"
+              error={fieldErrors.password}
+              visible={showPassword}
+              onToggleVisibility={() => setShowPassword((visible) => !visible)}
+              disabled={isSubmitting}
+            />
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <ButtonPrimary disabled={isSubmitting}>
+              {isSubmitting ? <><Spinner />Ingresando...</> : <><span aria-hidden="true">↪</span>Ingresar</>}
+            </ButtonPrimary>
           </form>
 
-          {demoEnabled && (
-            <div className="demo-panel">
-              <p>Cuentas de demostración</p>
+          <section className="demo-accounts" aria-labelledby="demo-heading">
+            <h3 id="demo-heading"><span aria-hidden="true">✦</span> MODO DEMO · CUENTAS DE PRUEBA</h3>
+            <div className="demo-account-list">
               {demoAccounts.map((account) => (
-                <button key={account.id} type="button" onClick={() => submitDemo(account.role, account.documentNumber)}>
-                  {account.role === 'DUEÑO_PRINCIPAL' ? 'Dueño Principal' : account.role === 'DUEÑO_SECUNDARIO' ? 'Dueño secundario' : 'Encargado'}
-                  <small>{account.documentNumber}</small>
+                <button
+                  className="demo-account"
+                  key={account.id}
+                  type="button"
+                  onClick={() => chooseDemoAccount(account.documentNumber)}
+                  disabled={isSubmitting}
+                  aria-label={`Usar cuenta ${account.displayRole}, documento ${account.documentNumber}`}
+                >
+                  <span>{account.displayRole}</span>
+                  <code>{account.documentNumber}</code>
                 </button>
               ))}
-              <span>Contraseña de demostración: demo1234</span>
             </div>
-          )}
+            <p>Contraseña para todas: <strong>demo1234</strong></p>
+          </section>
 
-          <p className="session-note">La sesión se cierra automáticamente por inactividad.</p>
-        </div>
+          <p className="session-note">
+            <span aria-hidden="true">◈</span>
+            En esta versión demo, la sesión se conserva en este navegador.
+          </p>
+        </LoginCard>
       </section>
     </main>
   )
