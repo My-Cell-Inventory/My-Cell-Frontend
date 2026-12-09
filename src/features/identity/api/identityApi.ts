@@ -1,52 +1,93 @@
 import { http } from '../../../shared/services/http'
-import type { LoginRequest, LoginResponse } from '../types'
+import {
+  demoPassword,
+  findDemoAccountByDocument,
+} from '../demo/demoCredentials'
+import type { IdentityProfile, LoginRequest, LoginResponse } from '../types'
+
+interface ApiLoginResponse {
+  token: string
+  expira_en?: string
+  expires_at?: string
+  usuario: {
+    id_usuario: number | string
+    nombres: string
+    apellidos: string
+    rol: 'dueno' | 'encargado'
+    modulos: string[]
+  }
+}
+
+export class IdentityApiError extends Error {
+  readonly status: number
+
+  constructor(
+    message: string,
+    status: number,
+  ) {
+    super(message)
+    this.name = 'IdentityApiError'
+    this.status = status
+  }
+}
+
+const isDemoEnabled = import.meta.env.VITE_DEMO_AUTH !== 'false'
+
+function createDemoResponse(
+  account: IdentityProfile,
+  token: string,
+): LoginResponse {
+  return { token, usuario: account }
+}
+
+async function loginWithDemo(payload: LoginRequest): Promise<LoginResponse> {
+  await new Promise((resolve) => window.setTimeout(resolve, 350))
+
+  if (!payload.numeroDocumento.trim() || !payload.contrasena) {
+    throw new IdentityApiError('Completa los campos requeridos.', 400)
+  }
+
+  const account = findDemoAccountByDocument(payload.numeroDocumento.trim())
+  if (!account || payload.contrasena !== demoPassword) {
+    throw new IdentityApiError('Credenciales inválidas.', 401)
+  }
+
+  return createDemoResponse(account, `demo-token-${account.id}`)
+}
+
+function mapApiProfile(
+  user: ApiLoginResponse['usuario'],
+  documentNumber: string,
+): IdentityProfile {
+  return {
+    id: String(user.id_usuario),
+    documentNumber,
+    name: [user.nombres, user.apellidos].filter(Boolean).join(' '),
+    role: user.rol === 'encargado' ? 'ENCARGADO' : 'DUEÑO_PRINCIPAL',
+    enabledModules: user.modulos,
+  }
+}
 
 export const identityApi = {
   async login(payload: LoginRequest): Promise<LoginResponse> {
-    const { data } = await http.post<{
-      accessToken?: string
-      access_token?: string
-      expiresAt?: string
-      expires_at?: string
-      user: {
-        id: string
-        documentNumber?: string
-        numero_documento?: string
-        name?: string
-        nombres?: string
-        apellidos?: string
-        role: LoginResponse['user']['role']
-        roleName?: string
-        storeId?: string
-        id_local?: string
-        enabledModules?: string[]
-        modulos_habilitados?: string[]
-        permissions?: string[]
-        permisos?: string[]
-      }
-    }>('/auth/login', {
+    if (isDemoEnabled) {
+      return loginWithDemo(payload)
+    }
+
+    const { data } = await http.post<ApiLoginResponse>('/auth/login', {
       numero_documento: payload.numeroDocumento,
-      password: payload.password,
+      contrasena: payload.contrasena,
     })
-    const role = data.user.roleName ?? data.user.role
+
     return {
-      accessToken: data.accessToken ?? data.access_token,
-      expiresAt: data.expiresAt ?? data.expires_at,
-      user: {
-        id: data.user.id,
-        documentNumber: data.user.documentNumber ?? data.user.numero_documento ?? payload.numeroDocumento,
-        name: data.user.name
-          ?? [data.user.nombres, data.user.apellidos].filter(Boolean).join(' ')
-          ?? 'Usuario',
-        role: role as LoginResponse['user']['role'],
-        storeId: data.user.storeId ?? data.user.id_local,
-        enabledModules: data.user.enabledModules ?? data.user.modulos_habilitados ?? [],
-        permissions: data.user.permissions ?? data.user.permisos ?? [],
-      },
+      token: data.token,
+      expiresAt: data.expira_en ?? data.expires_at,
+      usuario: mapApiProfile(data.usuario, payload.numeroDocumento),
     }
   },
 
   async logout(): Promise<void> {
-    await http.post('/auth/logout')
+    if (isDemoEnabled) return
+    await http.post('/auth/logout', undefined, { timeout: 5000 })
   },
 }
