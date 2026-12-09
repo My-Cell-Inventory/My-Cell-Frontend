@@ -3,6 +3,7 @@ import {
   demoPassword,
   findDemoAccountByDocument,
 } from '../demo/demoCredentials'
+import { isDemoAuthEnabled } from '../demo/isDemoAuthEnabled'
 import type { IdentityProfile, LoginRequest, LoginResponse } from '../types'
 
 interface ApiLoginResponse {
@@ -30,8 +31,6 @@ export class IdentityApiError extends Error {
     this.status = status
   }
 }
-
-const isDemoEnabled = import.meta.env.VITE_DEMO_AUTH !== 'false'
 
 function createDemoResponse(
   account: IdentityProfile,
@@ -70,7 +69,7 @@ function mapApiProfile(
 
 export const identityApi = {
   async login(payload: LoginRequest): Promise<LoginResponse> {
-    if (isDemoEnabled) {
+    if (isDemoAuthEnabled) {
       return loginWithDemo(payload)
     }
 
@@ -87,7 +86,7 @@ export const identityApi = {
   },
 
   async logout(): Promise<void> {
-    if (isDemoEnabled) return
+    if (isDemoAuthEnabled) return
     await http.post('/auth/logout', undefined, { timeout: 5000 })
   },
 }

@@ -90,8 +90,8 @@ export function ButtonPrimary({ children, disabled }: ButtonPrimaryProps) {
   )
 }
 
-export function Spinner() {
-  return <span className="spinner" role="status" aria-label="Ingresando" />
+export function Spinner({ label = 'Cargando' }: { label?: string }) {
+  return <span className="spinner" role="status" aria-label={label} />
 }
 
 interface ErrorMessageProps {

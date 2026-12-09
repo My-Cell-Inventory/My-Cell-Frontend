@@ -218,6 +218,44 @@ input:focus-visible {
   background: var(--color-page);
 }
 
+.auth-card-carousel {
+  width: min(100%, 400px);
+  overflow: hidden;
+  transition: height 450ms cubic-bezier(.22, .72, .25, 1);
+}
+
+.auth-card-track {
+  display: flex;
+  width: 200%;
+  align-items: flex-start;
+  transition: transform 450ms cubic-bezier(.22, .72, .25, 1);
+}
+
+.auth-card-track.is-recovery-open {
+  transform: translateX(-50%);
+}
+
+.auth-card-slide {
+  width: 50%;
+  min-width: 0;
+  flex: 0 0 50%;
+  filter: blur(7px);
+  opacity: 0;
+  pointer-events: none;
+  transition: filter 320ms ease, opacity 320ms ease;
+}
+
+.auth-card-track:not(.is-recovery-open) .auth-card-slide:first-child,
+.auth-card-track.is-recovery-open .auth-card-slide:nth-child(2) {
+  filter: blur(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.auth-card-slide .login-card {
+  width: 100%;
+}
+
 .login-card {
   width: min(100%, 400px);
   padding: 34px 36px 25px;
@@ -290,6 +328,89 @@ input:focus-visible {
 .login-form {
   display: grid;
   gap: 17px;
+}
+
+.login-helper-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.forgot-password-link,
+.recovery-back-link {
+  padding: 4px 0;
+  border: 0;
+  color: var(--color-blue);
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.forgot-password-link:hover,
+.recovery-back-link:hover {
+  color: var(--color-blue-hover);
+  text-decoration: underline;
+}
+
+.forgot-password-link:disabled {
+  cursor: wait;
+  opacity: .6;
+}
+
+.recovery-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: -4px 0 20px;
+  color: var(--color-muted);
+}
+
+.recovery-back-link span {
+  color: var(--color-blue);
+  font-size: 16px;
+}
+
+.recovery-form {
+  gap: 17px;
+}
+
+.recovery-code-step .form-field {
+  margin-top: 23px;
+}
+
+.recovery-demo-code {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px dashed var(--color-demo-border);
+  border-radius: 12px;
+  background: var(--color-demo-bg);
+}
+
+.recovery-demo-code span {
+  color: var(--color-muted);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .5px;
+}
+
+.recovery-demo-code strong {
+  color: var(--color-blue);
+  font-size: 24px;
+  letter-spacing: 5px;
+}
+
+.recovery-code-note {
+  margin-top: 16px;
+}
+
+.recovery-return-link {
+  margin-top: 14px;
 }
 
 .form-field {
@@ -1507,6 +1628,10 @@ input:focus-visible {
     align-items: start;
     padding: 16px 0 0;
     background: transparent;
+  }
+
+  .auth-card-carousel {
+    width: 100%;
   }
 
   .login-card {

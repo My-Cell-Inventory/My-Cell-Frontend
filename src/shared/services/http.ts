@@ -10,6 +10,11 @@ function isLoginRequest(url?: string) {
   return path === 'auth/login' || path.endsWith('/auth/login')
 }
 
+function isRecoveryRequest(url?: string) {
+  const path = url?.split('?')[0].replace(/\/+$/, '') ?? ''
+  return path === 'auth/recover' || path.endsWith('/auth/recover')
+}
+
 function dispatchApiToast(message: string) {
   window.dispatchEvent(new CustomEvent('mycell:toast', {
     detail: { message, variant: 'error' },
@@ -35,7 +40,11 @@ http.interceptors.response.use(
         dispatchApiToast('No tienes permiso para esta acción')
       } else if (status && status >= 500) {
         dispatchApiToast('Ocurrió un error, intenta de nuevo')
-      } else if (status && status >= 400 && !isLoginRequest(error.config?.url)) {
+      } else if (
+        status && status >= 400
+        && !isLoginRequest(error.config?.url)
+        && !(status === 400 && isRecoveryRequest(error.config?.url))
+      ) {
         dispatchApiToast('No se pudo completar la solicitud. Revisa los datos e intenta de nuevo.')
       } else if (!error.response && !isLoginRequest(error.config?.url)) {
         dispatchApiToast('No fue posible conectar. Intenta de nuevo.')
