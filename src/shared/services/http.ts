@@ -16,6 +16,13 @@ function isPasswordRecoveryRequest(url?: string) {
     .some((endpoint) => path === endpoint.slice(1) || path.endsWith(endpoint))
 }
 
+function isUserManagementRequest(url?: string) {
+  const path = url?.split('?')[0].replace(/\/+$/, '') ?? ''
+  return path === 'usuarios'
+    || path.endsWith('/usuarios')
+    || path.includes('/usuarios/')
+}
+
 function dispatchApiToast(message: string) {
   window.dispatchEvent(new CustomEvent('mycell:toast', {
     detail: { message, variant: 'error' },
@@ -44,6 +51,10 @@ http.interceptors.response.use(
       } else if (
         status && status >= 400
         && !isLoginRequest(error.config?.url)
+        && !(
+          isUserManagementRequest(error.config?.url)
+          && (status === 400 || status === 409)
+        )
         && !(
           isPasswordRecoveryRequest(error.config?.url)
           && (status === 400 || status === 410)

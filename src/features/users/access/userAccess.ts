@@ -1,0 +1,29 @@
+import type { AuthUser } from '../../../shared/types/auth'
+import type { ManagedUser } from '../types'
+
+export function canManageUsers(user: AuthUser) {
+  return user.role === 'DUEÑO_PRINCIPAL'
+    || (user.role === 'DUEÑO_SECUNDARIO' && user.enabledModules.includes('identity'))
+}
+
+export function canCreateUserRole(
+  actor: AuthUser,
+  role: ManagedUser['role'],
+) {
+  if (!canManageUsers(actor) || role === 'DUEÑO_PRINCIPAL') return false
+  return role !== 'DUEÑO_SECUNDARIO' || actor.role === 'DUEÑO_PRINCIPAL'
+}
+
+export function canEditManagedUser(actor: AuthUser, target: ManagedUser) {
+  if (!canManageUsers(actor) || target.role === 'DUEÑO_PRINCIPAL') return false
+  if (actor.role === 'DUEÑO_PRINCIPAL') return true
+  return target.role === 'ENCARGADO'
+}
+
+export function canAssignModules(actor: AuthUser, target: ManagedUser) {
+  return actor.role === 'DUEÑO_PRINCIPAL' && target.role === 'DUEÑO_SECUNDARIO'
+}
+
+export function canViewAudit(user: AuthUser) {
+  return user.role !== 'ENCARGADO' && user.enabledModules.includes('audit')
+}

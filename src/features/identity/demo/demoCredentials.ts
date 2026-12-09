@@ -1,4 +1,5 @@
 import type { IdentityProfile } from '../types'
+import { getDemoAccountModules } from '../../../shared/auth/demoAccessOverrides'
 
 export interface DemoAccount extends IdentityProfile {
   displayRole: string
@@ -58,10 +59,20 @@ export const demoAccounts: DemoAccount[] = [
 ]
 
 export function findDemoAccountByDocument(documentNumber: string) {
-  return demoAccounts.find((account) => account.documentNumber === documentNumber)
+  const account = demoAccounts.find((candidate) => candidate.documentNumber === documentNumber)
+  if (!account) return undefined
+
+  const enabledModules = getDemoAccountModules(account.id)
+  return enabledModules ? { ...account, enabledModules } : account
 }
 
 export function findDemoAccountByEmail(email: string) {
   const normalizedEmail = email.trim().toLowerCase()
-  return demoAccounts.find((account) => account.email.toLowerCase() === normalizedEmail)
+  const account = demoAccounts.find((candidate) => (
+    candidate.email.toLowerCase() === normalizedEmail
+  ))
+  if (!account) return undefined
+
+  const enabledModules = getDemoAccountModules(account.id)
+  return enabledModules ? { ...account, enabledModules } : account
 }
