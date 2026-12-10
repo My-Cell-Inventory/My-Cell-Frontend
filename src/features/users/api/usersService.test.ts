@@ -3,12 +3,13 @@ import {
   createManagedUser,
   getManagedUserModules,
   listManagedUsers,
+  setManagedUserActive,
   updateManagedUser,
   updateManagedUserModules,
 } from './usersService'
 import { listLocals } from '../../locales/api/localesService'
 
-describe('managed user modules service', () => {
+describe('managed users service', () => {
   beforeEach(() => {
     const values = new Map<string, string>()
     vi.stubGlobal('localStorage', {
@@ -128,5 +129,25 @@ describe('managed user modules service', () => {
       status: 'inactive',
       assignedStore: 'Local Centro',
     })
+  })
+
+  it('prevents disabling the principal and persists manager status changes', async () => {
+    const users = await listManagedUsers()
+    const principal = users.find((user) => user.role === 'DUEÑO_PRINCIPAL')
+    const manager = users.find((user) => user.id === 'demo-manager')
+    if (!principal || !manager) throw new Error('Expected seeded principal and manager')
+
+    await expect(setManagedUserActive(principal, false)).rejects.toMatchObject({
+      name: 'UsersServiceError',
+      status: 403,
+      message: 'El Dueño Principal no se puede desactivar.',
+    })
+
+    await expect(setManagedUserActive(manager, false)).resolves.toMatchObject({
+      status: 'inactive',
+    })
+    await expect(listManagedUsers()).resolves.toContainEqual(
+      expect.objectContaining({ id: manager.id, status: 'inactive' }),
+    )
   })
 })

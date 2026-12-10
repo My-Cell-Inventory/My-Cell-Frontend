@@ -2276,8 +2276,7 @@ input:focus-visible {
   font-weight: 700;
 }
 
-.users-module-all,
-.users-protected-note {
+.users-module-all {
   color: var(--color-muted);
   font-size: 10px;
   white-space: nowrap;
@@ -2303,6 +2302,37 @@ input:focus-visible {
 .users-dialog button:disabled {
   cursor: wait;
   opacity: .6;
+}
+
+.users-row-actions .button-secondary.users-status-disabled:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
+.button-danger {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid #c9344d;
+  border-radius: 10px;
+  color: #fff;
+  background: #c9344d;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.button-danger:hover:not(:disabled) {
+  border-color: #aa263c;
+  background: #aa263c;
+}
+
+.button-danger:disabled {
+  cursor: wait;
+  opacity: .75;
 }
 
 .users-empty-row {
@@ -2535,6 +2565,10 @@ input:focus-visible {
   color: var(--color-text);
   background: var(--color-surface);
   box-shadow: var(--color-shadow);
+}
+
+.user-status-confirm-dialog {
+  width: min(100%, 460px);
 }
 
 .users-dialog-header {
@@ -3604,6 +3638,16 @@ input:focus-visible {
   .users-dialog-actions .button-secondary,
   .users-dialog-actions .button-primary {
     flex: 1;
+  }
+
+  .user-status-confirm-dialog .users-dialog-actions {
+    align-items: stretch;
+    flex-direction: column-reverse;
+  }
+
+  .user-status-confirm-dialog .users-dialog-actions .button-secondary,
+  .user-status-confirm-dialog .users-dialog-actions .button-danger {
+    width: 100%;
   }
 
   .local-manager-dialog .users-dialog-actions {
