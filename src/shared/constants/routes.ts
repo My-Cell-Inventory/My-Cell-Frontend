@@ -6,6 +6,7 @@ export const routes = {
   },
   owner: {
     root: '/owner',
+    userModules: '/owner/identity/:userId/modules',
     modules: {
       identity: '/owner/identity',
       stores: '/owner/stores',

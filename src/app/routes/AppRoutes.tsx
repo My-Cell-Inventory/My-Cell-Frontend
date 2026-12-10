@@ -27,6 +27,10 @@ export function AppRoutes() {
               path={routes.owner.modules.identity}
               element={<UsersPermissionsScreen />}
             />
+            <Route
+              path={routes.owner.userModules}
+              element={<Navigate to={routes.owner.modules.identity} replace />}
+            />
             <Route path={routes.owner.modules.audit} element={<AuditLogScreen />} />
             <Route path={`${routes.owner.root}/:module`} element={<ModulePage />} />
           </Route>

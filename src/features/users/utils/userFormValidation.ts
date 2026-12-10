@@ -2,7 +2,15 @@ import type { UserFormErrors, UserFormValues } from '../types'
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-export function validateUserForm(values: UserFormValues): UserFormErrors {
+interface UserFormValidationOptions {
+  requireStore?: boolean
+  requireAgeAcceptance?: boolean
+}
+
+export function validateUserForm(
+  values: UserFormValues,
+  options: UserFormValidationOptions = {},
+): UserFormErrors {
   const errors: UserFormErrors = {}
 
   if (!values.firstName.trim()) errors.firstName = 'Ingresa los nombres.'
@@ -20,11 +28,11 @@ export function validateUserForm(values: UserFormValues): UserFormErrors {
     errors.email = 'Ingresa un correo electrónico válido.'
   }
 
-  if (values.role === 'ENCARGADO' && !values.assignedStore) {
+  if ((options.requireStore ?? values.role === 'ENCARGADO') && !values.assignedStore) {
     errors.assignedStore = 'Selecciona el local asignado.'
   }
 
-  if (!values.acceptedAge) {
+  if ((options.requireAgeAcceptance ?? true) && !values.acceptedAge) {
     errors.acceptedAge = 'Debes aceptar el aviso de mayoría de edad.'
   }
 

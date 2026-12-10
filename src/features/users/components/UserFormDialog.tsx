@@ -11,7 +11,6 @@ import { validateUserForm } from '../utils/userFormValidation'
 interface UserFormDialogProps {
   actor: AuthUser
   user?: ManagedUser
-  focusPermissionsOnly?: boolean
   isSubmitting: boolean
   serverErrors: UserFormErrors
   onCancel: () => void
@@ -51,7 +50,6 @@ function updatePermissionModules(
 export function UserFormDialog({
   actor,
   user,
-  focusPermissionsOnly = false,
   isSubmitting,
   serverErrors,
   onCancel,
@@ -62,7 +60,8 @@ export function UserFormDialog({
   const errors = { ...serverErrors, ...clientErrors }
   const isEditing = Boolean(user)
   const canChooseRole = !isEditing && actor.role === 'DUEÑO_PRINCIPAL'
-  const canAssignSecondaryModules = actor.role === 'DUEÑO_PRINCIPAL'
+  const canAssignSecondaryModules = !isEditing
+    && actor.role === 'DUEÑO_PRINCIPAL'
     && values.role === 'DUEÑO_SECUNDARIO'
 
   const updateValue = <K extends keyof UserFormValues>(key: K, value: UserFormValues[K]) => {
@@ -72,7 +71,10 @@ export function UserFormDialog({
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const nextErrors = validateUserForm(values)
+    const nextErrors = validateUserForm(values, {
+      requireStore: user?.role === 'ENCARGADO' || (!isEditing && values.role === 'ENCARGADO'),
+      requireAgeAcceptance: !isEditing,
+    })
     setClientErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
     onSubmit(values)
@@ -99,11 +101,7 @@ export function UserFormDialog({
         <header className="users-dialog-header">
           <div>
             <p className="eyebrow">MY CELL · ADMINISTRACIÓN</p>
-            <h2 id="user-dialog-title">
-              {focusPermissionsOnly
-                ? 'Módulos habilitados'
-                : isEditing ? 'Editar usuario' : 'Registrar usuario'}
-            </h2>
+            <h2 id="user-dialog-title">{isEditing ? 'Editar usuario' : 'Registrar usuario'}</h2>
           </div>
           <button
             className="users-dialog-close"
@@ -118,10 +116,8 @@ export function UserFormDialog({
 
         <form className="users-dialog-form" onSubmit={submit} noValidate>
           <p id="user-dialog-description" className="users-dialog-intro">
-            {focusPermissionsOnly
-              ? 'Selecciona los módulos habilitados para este Dueño secundario.'
-              : isEditing
-              ? 'Actualiza los datos y accesos del usuario.'
+            {isEditing
+              ? 'Actualiza los datos del usuario.'
               : 'Completa los datos de la persona que tendrá acceso al sistema.'}
           </p>
 
@@ -129,7 +125,7 @@ export function UserFormDialog({
             <p className="form-error" role="alert">{errors.form}</p>
           )}
 
-          {!focusPermissionsOnly && <div className="users-form-grid">
+          <div className="users-form-grid">
             <label className="users-form-field users-form-field-wide">
               <span>Tipo de usuario</span>
               {canChooseRole
@@ -147,7 +143,11 @@ export function UserFormDialog({
                   </select>
                 )
                 : <div className="users-role-readonly">
-                  {values.role === 'DUEÑO_SECUNDARIO' ? 'Dueño secundario' : 'Encargado de local'}
+                  {user?.role === 'DUEÑO_PRINCIPAL'
+                    ? 'Dueño Principal'
+                    : values.role === 'DUEÑO_SECUNDARIO'
+                      ? 'Dueño secundario'
+                      : 'Encargado de local'}
                 </div>}
             </label>
 
@@ -227,7 +227,7 @@ export function UserFormDialog({
               )}
             </label>
 
-            {values.role === 'ENCARGADO' && (
+            {(isEditing ? user?.role === 'ENCARGADO' : values.role === 'ENCARGADO') && (
               <label className="users-form-field users-form-field-wide">
                 <span>Local asignado</span>
                 <select
@@ -248,7 +248,7 @@ export function UserFormDialog({
                 )}
               </label>
             )}
-          </div>}
+          </div>
 
           {canAssignSecondaryModules && (
             <fieldset className="users-permissions-fieldset">
@@ -323,7 +323,7 @@ export function UserFormDialog({
             >
               {isSubmitting
                 ? <><span className="spinner" aria-hidden="true" /> Guardando…</>
-                : <><span aria-hidden="true">♧</span>                 {focusPermissionsOnly ? 'Guardar módulos' : isEditing ? 'Guardar cambios' : 'Registrar'}</>}
+                : <><span aria-hidden="true">♧</span> {isEditing ? 'Guardar cambios' : 'Registrar'}</>}
             </button>
           </footer>
         </form>

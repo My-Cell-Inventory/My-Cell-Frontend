@@ -34,4 +34,17 @@ describe('validateUserForm', () => {
     }).assignedStore).toBe('Selecciona el local asignado.')
     expect(validateUserForm(validOwnerForm).assignedStore).toBeUndefined()
   })
+
+  it('can validate edits without requiring registration-only fields', () => {
+    const errors = validateUserForm({
+      ...validOwnerForm,
+      role: 'ENCARGADO',
+      assignedStore: '',
+    }, {
+      requireStore: false,
+      requireAgeAcceptance: false,
+    })
+
+    expect(errors).toEqual({})
+  })
 })
