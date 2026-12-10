@@ -700,6 +700,10 @@ export async function setManagedUserActive(
   user: ManagedUser,
   isActive: boolean,
 ): Promise<ManagedUser> {
+  if (user.role === 'DUEÑO_PRINCIPAL') {
+    throw new UsersServiceError('El Dueño Principal no se puede desactivar.', 403)
+  }
+
   const updatedUser = { ...user, status: isActive ? 'active' as const : 'inactive' as const }
 
   if (isDemoAuthEnabled) {
@@ -720,7 +724,7 @@ export async function setManagedUserActive(
 
   try {
     await http.patch(`/usuarios/${encodeURIComponent(user.id)}/estado`, {
-      estado: isActive ? 'activo' : 'inactivo',
+      activo: isActive,
     })
     return updatedUser
   } catch (error) {
