@@ -4,7 +4,7 @@ import { HeaderUserMenu } from '../components/HeaderUserMenu'
 import { routes } from '../constants/routes'
 import { EmptyState } from './EmptyState'
 import { NavItem } from './NavItem'
-import { getNavigationItems, getQuickActions, type QuickAction } from './navigationConfig'
+import { getNavigationItems } from './navigationConfig'
 
 interface SidebarProps {
   user: AuthUser
@@ -16,7 +16,6 @@ interface SidebarProps {
 
 export function Sidebar({ user, isCollapsed, isLoggingOut, onLogout, onNavigate }: SidebarProps) {
   const items = getNavigationItems(user)
-  const actions = getQuickActions(user)
   const location = useLocation()
   const homePath = user.role === 'ENCARGADO' ? routes.manager.root : routes.owner.root
   const sectionName = user.role === 'ENCARGADO'
@@ -24,10 +23,6 @@ export function Sidebar({ user, isCollapsed, isLoggingOut, onLogout, onNavigate 
     : user.role === 'DUEÑO_SECUNDARIO'
       ? 'MIS MÓDULOS'
       : 'ADMINISTRACIÓN'
-
-  const getActionPath = (action: QuickAction) => (
-    user.role === 'ENCARGADO' ? action.managerPath : action.ownerPath
-  )
 
   return (
     <aside
@@ -67,29 +62,7 @@ export function Sidebar({ user, isCollapsed, isLoggingOut, onLogout, onNavigate 
         </NavLink>
         {items.length > 0
           ? items.map((item) => (
-            <div className="sidebar-nav-group" key={item.key}>
-              <NavItem item={item} onNavigate={onNavigate} />
-              {actions
-                .filter((action) => action.module === item.key)
-                .map((action) => {
-                  const path = getActionPath(action)
-                  if (!path) return null
-
-                  return (
-                    <Link
-                      className="sidebar-action-item"
-                      key={action.key}
-                      to={path}
-                      aria-label={action.label}
-                      title={action.label}
-                      onClick={onNavigate}
-                    >
-                      <span aria-hidden="true">{action.icon}</span>
-                      <span className="sidebar-action-label">{action.label}</span>
-                    </Link>
-                  )
-                })}
-            </div>
+            <NavItem key={item.key} item={item} onNavigate={onNavigate} />
           ))
           : <EmptyState message="No tienes módulos habilitados" />}
       </nav>

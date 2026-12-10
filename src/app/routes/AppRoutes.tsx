@@ -9,6 +9,7 @@ import { ProtectedRoute } from '../../shared/routing/ProtectedRoute'
 import type { AuthRole } from '../../shared/types/auth'
 import { UsersPermissionsScreen } from '../../features/users/screens/UsersPermissionsScreen'
 import { AuditLogScreen } from '../../features/audit/screens/AuditLogScreen'
+import { LocalesListScreen } from '../../features/locales/screens/LocalesListScreen'
 
 const ownerRoles: readonly AuthRole[] = ['DUEÑO_PRINCIPAL', 'DUEÑO_SECUNDARIO']
 const managerRoles: readonly AuthRole[] = ['ENCARGADO']
@@ -26,6 +27,10 @@ export function AppRoutes() {
             <Route
               path={routes.owner.modules.identity}
               element={<UsersPermissionsScreen />}
+            />
+            <Route
+              path={routes.owner.modules.stores}
+              element={<LocalesListScreen />}
             />
             <Route
               path={routes.owner.userModules}
