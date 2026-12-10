@@ -34,7 +34,11 @@ function MenuToggleButton({
       title={label}
       onClick={onClick}
     >
-      <span aria-hidden="true">{isOpen ? '×' : '☰'}</span>
+      <span className={`drawer-toggle-icon${isOpen ? ' is-open' : ''}`} aria-hidden="true">
+        <span />
+        <span />
+        <span />
+      </span>
     </button>
   )
 }
@@ -50,11 +54,6 @@ export function Header({
 
   return (
     <header className="dashboard-header">
-      <div className="header-colombia-time">
-        <span aria-hidden="true">◷</span>
-        <span>Hora de Colombia</span>
-        <time dateTime={iso}>{time}</time>
-      </div>
       <div className="header-leading">
         <MenuToggleButton
           className="desktop-sidebar-toggle"
@@ -75,7 +74,14 @@ export function Header({
           <time dateTime={iso}>{date}</time>
         </div>
       </div>
-      <ThemeToggleButton />
+      <div className="header-tools">
+        <div className="header-colombia-time">
+          <span aria-hidden="true">◷</span>
+          <span>Hora de Colombia</span>
+          <time dateTime={iso}>{time}</time>
+        </div>
+        <ThemeToggleButton />
+      </div>
     </header>
   )
 }

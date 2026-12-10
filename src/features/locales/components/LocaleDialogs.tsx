@@ -1,0 +1,223 @@
+import { useState, type FormEvent } from 'react'
+import type { ManagedUser } from '../../users/types'
+import type {
+  LocalFormValues,
+  LocalRecord,
+  SellerFormValues,
+  SellerRecord,
+} from '../types'
+
+interface LocalFormDialogProps {
+  local?: LocalRecord
+  isSaving: boolean
+  onCancel: () => void
+  onSubmit: (values: LocalFormValues) => void
+}
+
+export function LocalFormDialog({
+  local,
+  isSaving,
+  onCancel,
+  onSubmit,
+}: LocalFormDialogProps) {
+  const [values, setValues] = useState<LocalFormValues>({
+    name: local?.name ?? '',
+    address: local?.address ?? '',
+  })
+  const [error, setError] = useState('')
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!values.name.trim() || !values.address.trim()) {
+      setError('Completa el nombre y la dirección del local.')
+      return
+    }
+    setError('')
+    onSubmit(values)
+  }
+
+  return (
+    <div className="users-dialog-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget && !isSaving) onCancel()
+    }}>
+      <section className="users-dialog locales-form-dialog" role="dialog" aria-modal="true" aria-labelledby="local-form-title">
+        <header className="users-dialog-header">
+          <h2 id="local-form-title">{local ? 'Editar local' : 'Nuevo local'}</h2>
+          <button className="users-dialog-close" type="button" aria-label="Cerrar formulario" onClick={onCancel} disabled={isSaving}>×</button>
+        </header>
+        <form className="users-dialog-form" onSubmit={submit} noValidate>
+          <label className="users-form-field">
+            <span>Nombre del local</span>
+            <input
+              autoFocus
+              value={values.name}
+              onChange={(event) => setValues((current) => ({ ...current, name: event.target.value }))}
+              placeholder="Ej. Local Chapinero"
+              maxLength={100}
+              disabled={isSaving}
+            />
+          </label>
+          <label className="users-form-field">
+            <span>Dirección</span>
+            <input
+              value={values.address}
+              onChange={(event) => setValues((current) => ({ ...current, address: event.target.value }))}
+              placeholder="Dirección del local"
+              maxLength={200}
+              disabled={isSaving}
+            />
+          </label>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <footer className="users-dialog-actions">
+            <button className="button-secondary" type="button" onClick={onCancel} disabled={isSaving}>Cancelar</button>
+            <button className="button-primary" type="submit" disabled={isSaving}>
+              {isSaving ? 'Guardando…' : 'Guardar'}
+            </button>
+          </footer>
+        </form>
+      </section>
+    </div>
+  )
+}
+
+interface ManagerAssignmentDialogProps {
+  local: LocalRecord
+  managers: ManagedUser[]
+  currentManagerName: string
+  isSaving: boolean
+  onCancel: () => void
+  onSubmit: (managerId: string | null) => void
+}
+
+export function ManagerAssignmentDialog({
+  local,
+  managers,
+  currentManagerName,
+  isSaving,
+  onCancel,
+  onSubmit,
+}: ManagerAssignmentDialogProps) {
+  const [managerId, setManagerId] = useState(local.managerId ?? '')
+
+  return (
+    <div className="users-dialog-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget && !isSaving) onCancel()
+    }}>
+      <section className="users-dialog locales-form-dialog" role="dialog" aria-modal="true" aria-labelledby="local-manager-title">
+        <header className="users-dialog-header">
+          <h2 id="local-manager-title">Cambiar Encargado · {local.name}</h2>
+          <button className="users-dialog-close" type="button" aria-label="Cerrar asignación" onClick={onCancel} disabled={isSaving}>×</button>
+        </header>
+        <div className="users-dialog-form">
+          <p className="users-dialog-intro">Encargado actual: <strong>{currentManagerName}</strong></p>
+          <label className="users-form-field">
+            <span>Nuevo Encargado</span>
+            <select value={managerId} onChange={(event) => setManagerId(event.target.value)} disabled={isSaving}>
+              <option value="">Sin encargado</option>
+              {managers.map((manager) => (
+                <option key={manager.id} value={manager.id}>
+                  {manager.firstName} {manager.lastName}
+                  {manager.assignedStore && manager.assignedStore !== local.name
+                    ? ` — ${manager.assignedStore}`
+                    : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="local-manager-warning">
+            ⚠ Al confirmar, el encargado anterior dejará este local y el nuevo encargado recibirá la asignación.
+          </p>
+          <footer className="users-dialog-actions">
+            <button className="button-secondary" type="button" onClick={onCancel} disabled={isSaving}>Cancelar</button>
+            <button
+              className="button-primary"
+              type="button"
+              onClick={() => onSubmit(managerId || null)}
+              disabled={isSaving || managerId === (local.managerId ?? '')}
+            >
+              {isSaving ? 'Guardando…' : 'Confirmar cambio'}
+            </button>
+          </footer>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+interface SellerFormDialogProps {
+  seller?: SellerRecord
+  locals: LocalRecord[]
+  isSaving: boolean
+  onCancel: () => void
+  onSubmit: (values: SellerFormValues) => void
+}
+
+export function SellerFormDialog({
+  seller,
+  locals,
+  isSaving,
+  onCancel,
+  onSubmit,
+}: SellerFormDialogProps) {
+  const [values, setValues] = useState<SellerFormValues>({
+    name: seller?.name ?? '',
+    localId: seller?.localId ?? locals.find((local) => local.status === 'active')?.id ?? '',
+  })
+  const [error, setError] = useState('')
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!values.name.trim() || !values.localId) {
+      setError('Ingresa el nombre y selecciona un local.')
+      return
+    }
+    setError('')
+    onSubmit(values)
+  }
+
+  return (
+    <div className="users-dialog-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget && !isSaving) onCancel()
+    }}>
+      <section className="users-dialog locales-form-dialog" role="dialog" aria-modal="true" aria-labelledby="seller-form-title">
+        <header className="users-dialog-header">
+          <h2 id="seller-form-title">{seller ? 'Editar vendedor' : 'Registrar vendedor'}</h2>
+          <button className="users-dialog-close" type="button" aria-label="Cerrar formulario" onClick={onCancel} disabled={isSaving}>×</button>
+        </header>
+        <form className="users-dialog-form" onSubmit={submit} noValidate>
+          <label className="users-form-field">
+            <span>Nombre del vendedor</span>
+            <input
+              autoFocus
+              value={values.name}
+              onChange={(event) => setValues((current) => ({ ...current, name: event.target.value }))}
+              placeholder="Nombre y apellidos"
+              maxLength={120}
+              disabled={isSaving}
+            />
+          </label>
+          <label className="users-form-field">
+            <span>Local asignado</span>
+            <select
+              value={values.localId}
+              onChange={(event) => setValues((current) => ({ ...current, localId: event.target.value }))}
+              disabled={isSaving}
+            >
+              <option value="">Selecciona un local</option>
+              {locals.filter((local) => local.status === 'active').map((local) => (
+                <option key={local.id} value={local.id}>{local.name}</option>
+              ))}
+            </select>
+          </label>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <footer className="users-dialog-actions">
+            <button className="button-secondary" type="button" onClick={onCancel} disabled={isSaving}>Cancelar</button>
+            <button className="button-primary" type="submit" disabled={isSaving || !locals.some((local) => local.status === 'active')}>
+              {isSaving ? 'Guardando…' : 'Guardar'}
+            </button>
+          </footer>
+        </form>
+      </section>
+    </div>
+  )
+}

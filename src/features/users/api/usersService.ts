@@ -232,6 +232,24 @@ function writeDemoUsers(users: ManagedUser[]) {
   localStorage.setItem(usersStorageKey, JSON.stringify(users))
 }
 
+export function updateDemoManagerStoreAssignment(managerId: string, storeName: string | null) {
+  if (!isDemoAuthEnabled) return
+
+  const users = readDemoUsers()
+  const manager = users.find((candidate) => (
+    candidate.id === managerId && candidate.role === 'ENCARGADO'
+  ))
+  if (!manager || (storeName && manager.status !== 'active')) {
+    throw new UsersServiceError('No se encontró el Encargado seleccionado.', 404)
+  }
+
+  writeDemoUsers(users.map((candidate) => (
+    candidate.id === managerId
+      ? { ...candidate, assignedStore: storeName }
+      : candidate
+  )))
+}
+
 function isAuditEntry(value: unknown): value is AuditEntry {
   if (!value || typeof value !== 'object') return false
   const entry = value as Partial<AuditEntry>
