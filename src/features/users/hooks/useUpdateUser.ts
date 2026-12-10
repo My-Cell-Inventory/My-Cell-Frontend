@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { updateManagedUser, UsersServiceError } from '../api/usersService'
+import type { LocalRecord } from '../../locales/types'
 import type {
   ManagedUser,
   UserFormErrors,
@@ -13,12 +14,13 @@ export function useUpdateUser() {
   const updateUser = async (
     user: ManagedUser,
     values: UserFormValues,
+    locals: LocalRecord[],
   ): Promise<ManagedUser | null> => {
     setIsSubmitting(true)
     setErrors({})
 
     try {
-      return await updateManagedUser(user, values)
+      return await updateManagedUser(user, values, locals)
     } catch (error) {
       if (error instanceof UsersServiceError) {
         setErrors({

@@ -28,7 +28,11 @@ export function validateUserForm(
     errors.email = 'Ingresa un correo electrónico válido.'
   }
 
-  if ((options.requireStore ?? values.role === 'ENCARGADO') && !values.assignedStore) {
+  if (
+    (options.requireStore ?? values.role === 'ENCARGADO')
+    && !values.assignedStore
+    && !values.assignedStoreId
+  ) {
     errors.assignedStore = 'Selecciona el local asignado.'
   }
 

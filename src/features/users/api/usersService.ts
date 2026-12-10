@@ -2,6 +2,11 @@ import axios from 'axios'
 import { setDemoAccountModules } from '../../../shared/auth/demoAccessOverrides'
 import { http } from '../../../shared/services/http'
 import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
+import {
+  assignDemoManagerToLocal,
+  removeDemoManagerFromLocals,
+} from './demoManagerAssignments'
+import type { LocalRecord } from '../../locales/types'
 import type { AuditEntry, ManagedUser, UserFormValues } from '../types'
 
 const usersStorageKey = 'mycell_demo_users'
@@ -323,22 +328,35 @@ function parseApiErrors(error: unknown): UsersServiceError {
   } | undefined
   const rawErrors = data?.errors ?? data?.detail
   const fieldErrors: Partial<Record<keyof UserFormValues, string>> = {}
+  const fields: Record<string, keyof UserFormValues> = {
+    nombres: 'firstName',
+    apellidos: 'lastName',
+    numero_documento: 'documentNumber',
+    email: 'email',
+    id_local: 'assignedStore',
+    local_id: 'assignedStore',
+    local_asignado: 'assignedStore',
+    local: 'assignedStore',
+    acepta_aviso: 'acceptedAge',
+    firstName: 'firstName',
+    lastName: 'lastName',
+    documentNumber: 'documentNumber',
+    assignedStore: 'assignedStore',
+    acceptedAge: 'acceptedAge',
+  }
 
-  if (rawErrors && typeof rawErrors === 'object' && !Array.isArray(rawErrors)) {
-    const fields: Record<string, keyof UserFormValues> = {
-      nombres: 'firstName',
-      apellidos: 'lastName',
-      numero_documento: 'documentNumber',
-      email: 'email',
-      local_asignado: 'assignedStore',
-      acepta_aviso: 'acceptedAge',
-      firstName: 'firstName',
-      lastName: 'lastName',
-      documentNumber: 'documentNumber',
-      assignedStore: 'assignedStore',
-      acceptedAge: 'acceptedAge',
-    }
-
+  if (Array.isArray(rawErrors)) {
+    rawErrors.forEach((item) => {
+      if (!item || typeof item !== 'object') return
+      const errorItem = item as { loc?: unknown; msg?: unknown; message?: unknown }
+      const location = Array.isArray(errorItem.loc)
+        ? errorItem.loc.at(-1)
+        : errorItem.loc
+      const key = typeof location === 'string' ? fields[location] : undefined
+      const message = errorItem.msg ?? errorItem.message
+      if (key && typeof message === 'string') fieldErrors[key] = message
+    })
+  } else if (rawErrors && typeof rawErrors === 'object') {
     Object.entries(rawErrors).forEach(([field, value]) => {
       const key = fields[field]
       const message = Array.isArray(value) ? value[0] : value
@@ -347,14 +365,37 @@ function parseApiErrors(error: unknown): UsersServiceError {
   }
 
   if (status === 409) {
+    const responseMessage = typeof data?.message === 'string'
+      ? data.message
+      : typeof data?.detail === 'string'
+        ? data.detail
+        : ''
+    const isLocalConflict = Boolean(fieldErrors.assignedStore)
+      || /local|encargad/i.test(responseMessage)
+
+    if (isLocalConflict) {
+      fieldErrors.assignedStore ??= 'Este local ya tiene un Encargado activo.'
+      return new UsersServiceError(
+        responseMessage || fieldErrors.assignedStore,
+        status,
+        fieldErrors,
+      )
+    }
+
     fieldErrors.documentNumber = 'Documento/email ya registrado'
     fieldErrors.email = 'Documento/email ya registrado'
-    return new UsersServiceError('Documento/email ya registrado', status, fieldErrors)
+    return new UsersServiceError(
+      responseMessage || 'Documento/email ya registrado',
+      status,
+      fieldErrors,
+    )
   }
 
   return new UsersServiceError(
     typeof data?.message === 'string'
       ? data.message
+      : typeof data?.detail === 'string'
+        ? data.detail
       : status === 400
         ? 'Revisa los campos indicados.'
         : 'No fue posible completar la solicitud.',
@@ -490,6 +531,21 @@ export async function createManagedUser(values: UserFormValues): Promise<Managed
       )
     }
 
+    if (
+      values.role === 'ENCARGADO'
+      && users.some((user) => (
+        user.role === 'ENCARGADO'
+        && user.status === 'active'
+        && user.assignedStore?.toLocaleLowerCase() === values.assignedStore.toLocaleLowerCase()
+      ))
+    ) {
+      throw new UsersServiceError(
+        'Este local ya tiene un Encargado activo.',
+        409,
+        { assignedStore: 'Este local ya tiene un Encargado activo.' },
+      )
+    }
+
     const createdUser: ManagedUser = {
       id: `demo-user-${Date.now()}`,
       firstName: values.firstName.trim(),
@@ -508,6 +564,14 @@ export async function createManagedUser(values: UserFormValues): Promise<Managed
     return createdUser
   }
 
+  if (values.role === 'ENCARGADO' && !values.assignedStoreId) {
+    throw new UsersServiceError(
+      'Selecciona el local asignado.',
+      400,
+      { assignedStore: 'Selecciona el local asignado.' },
+    )
+  }
+
   try {
     const { data } = await http.post<{ id_usuario: string | number }>('/usuarios', {
       nombres: values.firstName.trim(),
@@ -517,7 +581,7 @@ export async function createManagedUser(values: UserFormValues): Promise<Managed
       rol: values.role === 'ENCARGADO' ? 'encargado' : 'dueno',
       tipo_dueno: values.role === 'DUEÑO_SECUNDARIO' ? 'secundario' : undefined,
       modulos: values.role === 'DUEÑO_SECUNDARIO' ? values.enabledModules : undefined,
-      local_asignado: values.role === 'ENCARGADO' ? values.assignedStore : undefined,
+      id_local: values.role === 'ENCARGADO' ? values.assignedStoreId : undefined,
       acepta_aviso: values.acceptedAge,
     })
 
@@ -540,7 +604,13 @@ export async function createManagedUser(values: UserFormValues): Promise<Managed
 export async function updateManagedUser(
   user: ManagedUser,
   values: UserFormValues,
+  locals: LocalRecord[],
 ): Promise<ManagedUser> {
+  const selectedLocal = user.role === 'ENCARGADO'
+    ? locals.find((local) => (
+      local.id === values.assignedStoreId || local.name === values.assignedStore
+    ))
+    : undefined
   const updatedUser: ManagedUser = {
     ...user,
     firstName: values.firstName.trim(),
@@ -571,11 +641,42 @@ export async function updateManagedUser(
       )
     }
 
-    writeDemoUsers(users.map((candidate) => (
-      candidate.id === user.id ? updatedUser : candidate
-    )))
+    if (user.role === 'ENCARGADO' && selectedLocal && user.status === 'active') {
+      try {
+        const assignment = assignDemoManagerToLocal(
+          locals,
+          users,
+          selectedLocal.id,
+          user.id,
+          selectedLocal.name,
+          `${updatedUser.firstName} ${updatedUser.lastName}`,
+        )
+        localStorage.setItem('mycell_demo_locales', JSON.stringify(assignment.locals))
+        writeDemoUsers(assignment.users.map((candidate) => (
+          candidate.id === user.id ? updatedUser : candidate
+        )))
+      } catch (error) {
+        throw new UsersServiceError(
+          error instanceof Error ? error.message : 'No fue posible asignar el local.',
+          409,
+          { assignedStore: 'No fue posible asignar este local.' },
+        )
+      }
+    } else {
+      writeDemoUsers(users.map((candidate) => (
+        candidate.id === user.id ? updatedUser : candidate
+      )))
+    }
 
     return updatedUser
+  }
+
+  if (user.role === 'ENCARGADO' && !selectedLocal) {
+    throw new UsersServiceError(
+      'Selecciona un local válido.',
+      400,
+      { assignedStore: 'Selecciona un local válido.' },
+    )
   }
 
   try {
@@ -584,7 +685,7 @@ export async function updateManagedUser(
       apellidos: updatedUser.lastName,
       numero_documento: updatedUser.documentNumber,
       email: updatedUser.email,
-      local_asignado: user.role === 'ENCARGADO' ? updatedUser.assignedStore : undefined,
+      id_local: user.role === 'ENCARGADO' ? selectedLocal?.id : undefined,
     })
     return updatedUser
   } catch (error) {
@@ -600,9 +701,17 @@ export async function setManagedUserActive(
 
   if (isDemoAuthEnabled) {
     await waitForDemo()
-    writeDemoUsers(readDemoUsers().map((candidate) => (
+    const users = readDemoUsers().map((candidate) => (
       candidate.id === user.id ? updatedUser : candidate
-    )))
+    ))
+    writeDemoUsers(users)
+    if (!isActive && user.role === 'ENCARGADO') {
+      const locals = JSON.parse(localStorage.getItem('mycell_demo_locales') ?? '[]') as LocalRecord[]
+      localStorage.setItem(
+        'mycell_demo_locales',
+        JSON.stringify(removeDemoManagerFromLocals(locals, user.id)),
+      )
+    }
     return updatedUser
   }
 

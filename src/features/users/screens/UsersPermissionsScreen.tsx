@@ -17,6 +17,7 @@ import { EditUserDialog } from '../components/EditUserDialog'
 import { ModulePermissionsDialog } from '../components/ModulePermissionsDialog'
 import { UserFormDialog } from '../components/UserFormDialog'
 import { useCreateUser } from '../hooks/useCreateUser'
+import { useLocalOptions } from '../hooks/useLocalOptions'
 import type { ManagedUser, UserFormValues } from '../types'
 import { permissionModules } from '../types'
 
@@ -44,6 +45,12 @@ export function UsersPermissionsScreen() {
   const { user: actor } = useAuth()
   const { showToast } = useToast()
   const { createUser, isSubmitting: isCreating, errors: createErrors, clearErrors } = useCreateUser()
+  const {
+    locals,
+    isLoading: isLoadingLocals,
+    error: localOptionsError,
+    reload: reloadLocals,
+  } = useLocalOptions()
   const [users, setUsers] = useState<ManagedUser[]>([])
   const [activeTab, setActiveTab] = useState<UserTab>('owners')
   const [dialogMode, setDialogMode] = useState<DialogMode | null>(null)
@@ -390,7 +397,12 @@ export function UsersPermissionsScreen() {
             <UserFormDialog
               actor={actor}
               isSubmitting={isCreating}
+              managedUsers={users}
+              locals={locals}
+              isLoadingLocals={isLoadingLocals}
+              localOptionsError={localOptionsError}
               serverErrors={createErrors}
+              onRetryLocals={() => void reloadLocals()}
               onCancel={closeDialog}
               onSubmit={(values) => void saveUser(values)}
             />
@@ -399,6 +411,11 @@ export function UsersPermissionsScreen() {
             <EditUserDialog
               actor={actor}
               userId={selectedUser.id}
+              managedUsers={users}
+              locals={locals}
+              isLoadingLocals={isLoadingLocals}
+              localOptionsError={localOptionsError}
+              onRetryLocals={() => void reloadLocals()}
               onCancel={closeDialog}
               onSaved={(updated) => void handleUpdatedUser(updated)}
             />
