@@ -379,6 +379,81 @@ export async function getManagedUserDetail(userId: string): Promise<ManagedUser>
   }
 }
 
+export async function getManagedUserModules(
+  userId: string,
+): Promise<{ user: ManagedUser; modules: string[] }> {
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    const user = readDemoUsers().find((candidate) => candidate.id === userId)
+    if (!user) throw new UsersServiceError('No se encontró el usuario.', 404)
+    if (user.role !== 'DUEÑO_SECUNDARIO') {
+      throw new UsersServiceError('No tienes permiso para modificar los módulos de este usuario.', 403)
+    }
+    return { user, modules: [...user.enabledModules] }
+  }
+
+  let userData: ApiManagedUser
+  try {
+    const userResponse = await http.get<ApiManagedUser>(
+      `/usuarios/${encodeURIComponent(userId)}`,
+    )
+    userData = userResponse.data
+  } catch (error) {
+    throw parseApiErrors(error)
+  }
+
+  const user = mapApiUser(userData)
+  if (user.role !== 'DUEÑO_SECUNDARIO') {
+    throw new UsersServiceError('No tienes permiso para modificar los módulos de este usuario.', 403)
+  }
+
+  let moduleData: { modulos: string[] }
+  try {
+    const modulesResponse = await http.get<{ modulos: string[] }>(
+      `/usuarios/${encodeURIComponent(userId)}/modulos`,
+    )
+    moduleData = modulesResponse.data
+  } catch (error) {
+    throw parseApiErrors(error)
+  }
+
+  if (!Array.isArray(moduleData.modulos)) {
+    throw new UsersServiceError('La respuesta de módulos no tiene un formato válido.', 500)
+  }
+
+  return { user, modules: moduleData.modulos }
+}
+
+export async function updateManagedUserModules(
+  userId: string,
+  modules: string[],
+): Promise<string[]> {
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    const users = readDemoUsers()
+    const user = users.find((candidate) => candidate.id === userId)
+    if (!user) throw new UsersServiceError('No se encontró el usuario.', 404)
+    if (user.role !== 'DUEÑO_SECUNDARIO') {
+      throw new UsersServiceError('No tienes permiso para modificar los módulos de este usuario.', 403)
+    }
+
+    writeDemoUsers(users.map((candidate) => (
+      candidate.id === userId
+        ? { ...candidate, enabledModules: [...modules] }
+        : candidate
+    )))
+    setDemoAccountModules(userId, modules)
+    return [...modules]
+  }
+
+  try {
+    await http.put(`/usuarios/${encodeURIComponent(userId)}/modulos`, { modulos: modules })
+    return [...modules]
+  } catch (error) {
+    throw parseApiErrors(error)
+  }
+}
+
 export async function createManagedUser(values: UserFormValues): Promise<ManagedUser> {
   if (isDemoAuthEnabled) {
     await waitForDemo()
@@ -454,9 +529,7 @@ export async function updateManagedUser(
     lastName: values.lastName.trim(),
     documentNumber: values.documentNumber,
     email: values.email.trim().toLowerCase(),
-    enabledModules: user.role === 'DUEÑO_SECUNDARIO'
-      ? values.enabledModules
-      : user.enabledModules,
+    enabledModules: user.enabledModules,
     assignedStore: user.role === 'ENCARGADO' ? values.assignedStore : null,
   }
 
@@ -484,10 +557,6 @@ export async function updateManagedUser(
       candidate.id === user.id ? updatedUser : candidate
     )))
 
-    if (user.id === 'demo-owner-secondary') {
-      setDemoAccountModules(user.id, updatedUser.enabledModules)
-    }
-
     return updatedUser
   }
 
@@ -497,7 +566,6 @@ export async function updateManagedUser(
       apellidos: updatedUser.lastName,
       numero_documento: updatedUser.documentNumber,
       email: updatedUser.email,
-      modulos: user.role === 'DUEÑO_SECUNDARIO' ? updatedUser.enabledModules : undefined,
       local_asignado: user.role === 'ENCARGADO' ? updatedUser.assignedStore : undefined,
     })
     return updatedUser

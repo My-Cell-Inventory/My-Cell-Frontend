@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { AuthUser } from '../types/auth'
-import { getNavigationItems, getQuickActions } from './navigationConfig'
+import {
+  getNavigationItems,
+  getNavigationModuleByPath,
+  getQuickActions,
+} from './navigationConfig'
+import { routes } from '../constants/routes'
 
 function createUser(role: AuthUser['role'], enabledModules: string[]): AuthUser {
   return {
@@ -58,5 +63,12 @@ describe('navigation configuration', () => {
     const sidebarModules = getNavigationItems(owner).map((item) => item.key)
 
     expect(getQuickActions(owner).every((action) => sidebarModules.includes(action.module))).toBe(true)
+  })
+
+  it('protects nested module-permission paths with the identity module', () => {
+    expect(getNavigationModuleByPath(
+      routes.owner.userModules.replace(':userId', 'demo-owner-secondary'),
+    )?.key).toBe('identity')
+    expect(getNavigationModuleByPath('/owner/reports/user/modules')).toBeUndefined()
   })
 })

@@ -15,13 +15,28 @@ export function canCreateUserRole(
 }
 
 export function canEditManagedUser(actor: AuthUser, target: ManagedUser) {
-  if (!canManageUsers(actor) || target.role === 'DUEÑO_PRINCIPAL') return false
-  if (actor.role === 'DUEÑO_PRINCIPAL') return true
-  return target.role === 'ENCARGADO'
+  if (target.role === 'DUEÑO_PRINCIPAL') {
+    return actor.role === 'DUEÑO_PRINCIPAL' && actor.id === target.id
+  }
+  return canManageUsers(actor)
+}
+
+export function canChangeManagedUserStatus(actor: AuthUser, target: ManagedUser) {
+  return canManageUsers(actor)
+    && target.role !== 'DUEÑO_PRINCIPAL'
+    && actor.id !== target.id
 }
 
 export function canAssignModules(actor: AuthUser, target: ManagedUser) {
-  return actor.role === 'DUEÑO_PRINCIPAL' && target.role === 'DUEÑO_SECUNDARIO'
+  const canManageModuleAssignments = actor.role === 'DUEÑO_PRINCIPAL'
+    || (
+      actor.role === 'DUEÑO_SECUNDARIO'
+      && actor.enabledModules.includes('identity')
+    )
+
+  return canManageModuleAssignments
+    && actor.id !== target.id
+    && target.role === 'DUEÑO_SECUNDARIO'
 }
 
 export function canViewAudit(user: AuthUser) {

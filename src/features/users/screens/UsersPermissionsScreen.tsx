@@ -3,6 +3,7 @@ import { useAuth } from '../../../shared/hooks/useAuth'
 import { useToast } from '../../../shared/ui/toast/useToast'
 import {
   canAssignModules,
+  canChangeManagedUserStatus,
   canCreateUserRole,
   canEditManagedUser,
   canManageUsers,
@@ -13,6 +14,7 @@ import {
   setManagedUserActive,
 } from '../api/usersService'
 import { EditUserDialog } from '../components/EditUserDialog'
+import { ModulePermissionsDialog } from '../components/ModulePermissionsDialog'
 import { UserFormDialog } from '../components/UserFormDialog'
 import { useCreateUser } from '../hooks/useCreateUser'
 import type { ManagedUser, UserFormValues } from '../types'
@@ -132,14 +134,24 @@ export function UsersPermissionsScreen() {
       userRole: actor.role,
       store: updated.assignedStore ?? 'Todos los locales',
       action: 'Usuarios',
-      detail: dialogMode === 'modules'
-        ? `Actualizó los módulos de ${updated.firstName} ${updated.lastName}`
-        : `Editó los datos de ${updated.firstName} ${updated.lastName}`,
+      detail: `Editó los datos de ${updated.firstName} ${updated.lastName}`,
     })
-    showToast(
-      dialogMode === 'modules' ? 'Módulos actualizados' : 'Usuario actualizado',
-      'success',
-    )
+    showToast('Usuario actualizado', 'success')
+    setDialogMode(null)
+    setSelectedUser(undefined)
+    void refreshUsers()
+  }
+
+  const handleUpdatedModules = async (updated: ManagedUser) => {
+    setUsers((current) => current.map((item) => item.id === updated.id ? updated : item))
+    await recordDemoAuditEntry({
+      userName: actor.name,
+      userRole: actor.role,
+      store: updated.assignedStore ?? 'Todos los locales',
+      action: 'Usuarios',
+      detail: `Actualizó los módulos de ${updated.firstName} ${updated.lastName}`,
+    })
+    showToast('Permisos actualizados', 'success')
     setDialogMode(null)
     setSelectedUser(undefined)
     void refreshUsers()
@@ -251,6 +263,7 @@ export function UsersPermissionsScreen() {
                     const moduleCodes = getEnabledModuleCodes(managedUser)
                     const isPrincipal = managedUser.role === 'DUEÑO_PRINCIPAL'
                     const canEdit = canEditManagedUser(actor, managedUser)
+                    const canChangeStatus = canChangeManagedUserStatus(actor, managedUser)
                     const canAssign = canAssignModules(actor, managedUser)
                     const isPending = pendingUserId === managedUser.id
 
@@ -318,10 +331,10 @@ export function UsersPermissionsScreen() {
                                 ⚿ <span>Módulos</span>
                               </button>
                             )}
-                            {!canEdit && isPrincipal && (
+                            {!canChangeStatus && isPrincipal && (
                               <span className="users-protected-note">No se puede desactivar</span>
                             )}
-                            {canEdit && (
+                            {canChangeStatus && (
                               <button
                                 className="button-secondary"
                                 type="button"
@@ -357,9 +370,19 @@ export function UsersPermissionsScreen() {
       <p className="users-access-note">
         <span aria-hidden="true">ⓘ</span>
         {actor.role === 'DUEÑO_PRINCIPAL'
-          ? 'Solo el Dueño Principal asigna módulos a los Dueños secundarios. Los vendedores se registran en Locales y vendedores.'
-          : 'El Dueño Principal administra los módulos de los Dueños secundarios. Los vendedores se registran en Locales y vendedores.'}
+          ? 'El Dueño Principal puede editar su información y gestionar los demás usuarios; sus módulos y estado no se modifican desde aquí.'
+          : 'Con permiso de usuarios puedes editar encargados y Dueños secundarios; el perfil del Principal solo lo puede editar él. Puedes asignar módulos únicamente a otros Dueños secundarios.'}
+        {' '}Los vendedores se registran en Locales y vendedores.
       </p>
+
+      {dialogMode && selectedUser && dialogMode === 'modules' && (
+        <ModulePermissionsDialog
+          actor={actor}
+          userId={selectedUser.id}
+          onCancel={closeDialog}
+          onSaved={(updated) => void handleUpdatedModules(updated)}
+        />
+      )}
 
       {dialogMode && (
         dialogMode === 'create'
@@ -372,11 +395,10 @@ export function UsersPermissionsScreen() {
               onSubmit={(values) => void saveUser(values)}
             />
           )
-          : selectedUser && (
+          : dialogMode === 'edit' && selectedUser && (
             <EditUserDialog
               actor={actor}
               userId={selectedUser.id}
-              focusPermissionsOnly={dialogMode === 'modules'}
               onCancel={closeDialog}
               onSaved={(updated) => void handleUpdatedUser(updated)}
             />

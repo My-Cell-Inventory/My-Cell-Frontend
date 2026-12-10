@@ -119,6 +119,9 @@ export function getNavigationItems(user: AuthUser): NavigationItem[] {
 export function getNavigationModuleByPath(path: string) {
   return navigationModules.find((module) => (
     module.ownerPath === path || module.managerPath === path
+  )) ?? navigationModules.find((module) => (
+    module.key === 'identity'
+    && path.startsWith(`${routes.owner.modules.identity}/`)
   ))
 }
 

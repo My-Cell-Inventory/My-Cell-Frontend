@@ -42,19 +42,65 @@ export interface AuditEntry {
 export interface PermissionModule {
   code: string
   label: string
+  description: string
   moduleKeys: readonly string[]
 }
 
 export const permissionModules: readonly PermissionModule[] = [
-  { code: 'RF-1', label: 'Acceso, usuarios y roles', moduleKeys: ['identity'] },
-  { code: 'RF-2', label: 'Locales y vendedores', moduleKeys: ['stores'] },
-  { code: 'RF-3', label: 'Productos y precios', moduleKeys: ['catalog'] },
-  { code: 'RF-4', label: 'Entradas de mercancía e inventario', moduleKeys: ['inventory'] },
-  { code: 'RF-5', label: 'Ventas y caja', moduleKeys: ['sales', 'cash'] },
-  { code: 'RF-6', label: 'Cambios y garantías', moduleKeys: ['after-sales'] },
-  { code: 'RF-7', label: 'Dañados e inventario físico', moduleKeys: ['stock-control'] },
-  { code: 'RF-8', label: 'Reportes', moduleKeys: ['reports'] },
-  { code: 'RF-9', label: 'Notificaciones y bitácora', moduleKeys: ['audit'] },
+  {
+    code: 'RF-1',
+    label: 'Acceso, usuarios y roles',
+    description: 'Gestiona usuarios y accesos que el Dueño Principal haya delegado.',
+    moduleKeys: ['identity'],
+  },
+  {
+    code: 'RF-2',
+    label: 'Locales y vendedores',
+    description: 'Consulta y administra los locales y sus vendedores.',
+    moduleKeys: ['stores'],
+  },
+  {
+    code: 'RF-3',
+    label: 'Productos y precios',
+    description: 'Consulta el catálogo y los precios de los productos.',
+    moduleKeys: ['catalog'],
+  },
+  {
+    code: 'RF-4',
+    label: 'Entradas de mercancía e inventario',
+    description: 'Registra cargas y consulta el inventario.',
+    moduleKeys: ['inventory'],
+  },
+  {
+    code: 'RF-5',
+    label: 'Ventas y caja',
+    description: 'Consulta ventas y operaciones de caja.',
+    moduleKeys: ['sales', 'cash'],
+  },
+  {
+    code: 'RF-6',
+    label: 'Cambios y garantías',
+    description: 'Gestiona cambios y garantías.',
+    moduleKeys: ['after-sales'],
+  },
+  {
+    code: 'RF-7',
+    label: 'Dañados e inventario físico',
+    description: 'Registra dañados y revisiones físicas de inventario.',
+    moduleKeys: ['stock-control'],
+  },
+  {
+    code: 'RF-8',
+    label: 'Reportes',
+    description: 'Consulta reportes disponibles.',
+    moduleKeys: ['reports'],
+  },
+  {
+    code: 'RF-9',
+    label: 'Notificaciones y bitácora',
+    description: 'Consulta notificaciones y el historial de actividad.',
+    moduleKeys: ['audit'],
+  },
 ]
 
 export const demoStores = ['Local Centro', 'Local Unicentro']

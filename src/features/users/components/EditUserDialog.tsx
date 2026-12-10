@@ -7,7 +7,6 @@ import type { ManagedUser, UserFormValues } from '../types'
 interface EditUserDialogProps {
   actor: AuthUser
   userId: string
-  focusPermissionsOnly: boolean
   onCancel: () => void
   onSaved: (updatedUser: ManagedUser) => void
 }
@@ -96,7 +95,6 @@ function UserDetailError({
 export function EditUserDialog({
   actor,
   userId,
-  focusPermissionsOnly,
   onCancel,
   onSaved,
 }: EditUserDialogProps) {
@@ -124,7 +122,6 @@ export function EditUserDialog({
     <UserFormDialog
       actor={actor}
       user={user}
-      focusPermissionsOnly={focusPermissionsOnly}
       isSubmitting={isSubmitting}
       serverErrors={errors}
       onCancel={onCancel}
