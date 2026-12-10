@@ -10,6 +10,9 @@ import type {
 interface LocalFormDialogProps {
   local?: LocalRecord
   isSaving: boolean
+  serverError?: string
+  serverInvalidFields?: Array<'name' | 'address'>
+  onClearServerError: (field: 'name' | 'address') => void
   onCancel: () => void
   onSubmit: (values: LocalFormValues) => void
 }
@@ -17,6 +20,9 @@ interface LocalFormDialogProps {
 export function LocalFormDialog({
   local,
   isSaving,
+  serverError,
+  serverInvalidFields = [],
+  onClearServerError,
   onCancel,
   onSubmit,
 }: LocalFormDialogProps) {
@@ -25,14 +31,20 @@ export function LocalFormDialog({
     address: local?.address ?? '',
   })
   const [error, setError] = useState('')
+  const [invalidFields, setInvalidFields] = useState<Array<'name' | 'address'>>([])
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!values.name.trim() || !values.address.trim()) {
       setError('Completa el nombre y la dirección del local.')
+      setInvalidFields([
+        ...(!values.name.trim() ? ['name' as const] : []),
+        ...(!values.address.trim() ? ['address' as const] : []),
+      ])
       return
     }
     setError('')
+    setInvalidFields([])
     onSubmit(values)
   }
 
@@ -51,7 +63,14 @@ export function LocalFormDialog({
             <input
               autoFocus
               value={values.name}
-              onChange={(event) => setValues((current) => ({ ...current, name: event.target.value }))}
+              aria-invalid={invalidFields.includes('name') || serverInvalidFields.includes('name')}
+              aria-describedby={serverError || error ? 'local-form-error' : undefined}
+              onChange={(event) => {
+                setValues((current) => ({ ...current, name: event.target.value }))
+                setError('')
+                setInvalidFields((current) => current.filter((field) => field !== 'name'))
+                onClearServerError('name')
+              }}
               placeholder="Ej. Local Chapinero"
               maxLength={100}
               disabled={isSaving}
@@ -61,17 +80,26 @@ export function LocalFormDialog({
             <span>Dirección</span>
             <input
               value={values.address}
-              onChange={(event) => setValues((current) => ({ ...current, address: event.target.value }))}
+              aria-invalid={invalidFields.includes('address') || serverInvalidFields.includes('address')}
+              aria-describedby={serverError || error ? 'local-form-error' : undefined}
+              onChange={(event) => {
+                setValues((current) => ({ ...current, address: event.target.value }))
+                setError('')
+                setInvalidFields((current) => current.filter((field) => field !== 'address'))
+                onClearServerError('address')
+              }}
               placeholder="Dirección del local"
               maxLength={200}
               disabled={isSaving}
             />
           </label>
-          {error && <p className="form-error" role="alert">{error}</p>}
+          {(error || serverError) && (
+            <p className="form-error" id="local-form-error" role="alert">{serverError ?? error}</p>
+          )}
           <footer className="users-dialog-actions">
             <button className="button-secondary" type="button" onClick={onCancel} disabled={isSaving}>Cancelar</button>
             <button className="button-primary" type="submit" disabled={isSaving}>
-              {isSaving ? 'Guardando…' : 'Guardar'}
+              {isSaving ? <><span className="spinner" aria-hidden="true" />Guardando…</> : 'Guardar'}
             </button>
           </footer>
         </form>

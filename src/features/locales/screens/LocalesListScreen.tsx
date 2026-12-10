@@ -67,6 +67,10 @@ export function LocalesListScreen() {
   const [selectedSeller, setSelectedSeller] = useState<SellerRecord | undefined>()
   const [sellerFilter, setSellerFilter] = useState('all')
   const [isSaving, setIsSaving] = useState(false)
+  const [localSaveError, setLocalSaveError] = useState<{
+    message: string
+    fields: Array<'name' | 'address'>
+  }>()
 
   const managers = useMemo(() => users.filter((candidate) => (
     candidate.role === 'ENCARGADO' && candidate.status === 'active'
@@ -101,6 +105,7 @@ export function LocalesListScreen() {
     setDialogMode(null)
     setSelectedLocal(undefined)
     setSelectedSeller(undefined)
+    setLocalSaveError(undefined)
   }
 
   const openDialog = (mode: DialogMode, local?: LocalRecord, seller?: SellerRecord) => {
@@ -114,10 +119,12 @@ export function LocalesListScreen() {
       ? { ...local, managerId: resolvedManager.id }
       : local)
     setSelectedSeller(seller)
+    setLocalSaveError(undefined)
     setDialogMode(mode)
   }
 
   const saveLocal = async (values: LocalFormValues) => {
+    setLocalSaveError(undefined)
     setIsSaving(true)
     try {
       const saved = selectedLocal
@@ -130,12 +137,19 @@ export function LocalesListScreen() {
         action: 'Locales',
         detail: `${selectedLocal ? 'Actualizó' : 'Registró'} el local ${saved.name}`,
       })
-      showToast(selectedLocal ? 'Local actualizado' : 'Local registrado', 'success')
+      showToast('Local guardado', 'success')
       setDialogMode(null)
       setSelectedLocal(undefined)
       await reload()
     } catch (requestError) {
-      showToast(getRequestErrorMessage(requestError, 'No fue posible guardar el local.'), 'error')
+      if (requestError instanceof LocalesServiceError && [400, 409].includes(requestError.status)) {
+        setLocalSaveError({
+          message: requestError.message,
+          fields: requestError.status === 409 ? ['name'] : ['name', 'address'],
+        })
+      } else {
+        showToast(getRequestErrorMessage(requestError, 'No fue posible guardar el local.'), 'error')
+      }
     } finally {
       setIsSaving(false)
     }
@@ -443,10 +457,33 @@ export function LocalesListScreen() {
       </section>
 
       {dialogMode === 'create-local' && (
-        <LocalFormDialog isSaving={isSaving} onCancel={closeDialog} onSubmit={(values) => void saveLocal(values)} />
+        <LocalFormDialog
+          isSaving={isSaving}
+          serverError={localSaveError?.message}
+          serverInvalidFields={localSaveError?.fields}
+          onClearServerError={(field) => setLocalSaveError((current) => (
+            current && current.fields.some((invalidField) => invalidField !== field)
+              ? { ...current, fields: current.fields.filter((invalidField) => invalidField !== field) }
+              : undefined
+          ))}
+          onCancel={closeDialog}
+          onSubmit={(values) => void saveLocal(values)}
+        />
       )}
       {dialogMode === 'edit-local' && selectedLocal && (
-        <LocalFormDialog local={selectedLocal} isSaving={isSaving} onCancel={closeDialog} onSubmit={(values) => void saveLocal(values)} />
+        <LocalFormDialog
+          local={selectedLocal}
+          isSaving={isSaving}
+          serverError={localSaveError?.message}
+          serverInvalidFields={localSaveError?.fields}
+          onClearServerError={(field) => setLocalSaveError((current) => (
+            current && current.fields.some((invalidField) => invalidField !== field)
+              ? { ...current, fields: current.fields.filter((invalidField) => invalidField !== field) }
+              : undefined
+          ))}
+          onCancel={closeDialog}
+          onSubmit={(values) => void saveLocal(values)}
+        />
       )}
       {dialogMode === 'manager' && selectedLocal && (
         <ManagerAssignmentDialog
