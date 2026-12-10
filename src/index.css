@@ -2605,6 +2605,52 @@ input:focus-visible {
   font-weight: 700;
 }
 
+.users-local-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 9px;
+  color: var(--color-muted);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.users-local-loading .spinner {
+  width: 13px;
+  height: 13px;
+  border-color: rgb(8 116 209 / 22%);
+  border-top-color: var(--color-blue);
+}
+
+.users-local-select-wrap {
+  position: relative;
+}
+
+.users-local-select-wrap select {
+  padding-right: 40px;
+}
+
+.users-local-select-spinner {
+  position: absolute;
+  top: calc(50% - 8px);
+  right: 12px;
+  width: 16px;
+  height: 16px;
+  border-color: rgb(8 116 209 / 22%);
+  border-top-color: var(--color-blue);
+}
+
+.users-local-retry {
+  padding: 0;
+  border: 0;
+  color: var(--color-blue);
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
 .users-form-field-wide {
   grid-column: 1 / -1;
 }

@@ -7,6 +7,7 @@ import {
   listSellers,
   updateLocal,
 } from './localesService'
+import { listManagedUsers } from '../../users/api/usersService'
 
 describe('locales service', () => {
   beforeEach(() => {
@@ -77,5 +78,27 @@ describe('locales service', () => {
     expect(assigned.managerId).toBe('manager-free')
     expect(seller.localId).toBe(local.id)
     await expect(listSellers()).resolves.toContainEqual(seller)
+  })
+
+  it('moves a manager to another local and deactivates the replaced manager', async () => {
+    const locals = await listLocals()
+    const centro = locals.find((local) => local.id === 'demo-local-centro')
+    if (!centro) throw new Error('Expected seeded Centro local')
+
+    await assignLocalManager(centro, 'demo-manager-2', 'Andrés Rojas Vélez')
+
+    const [updatedLocals, users] = await Promise.all([listLocals(), listManagedUsers()])
+    expect(updatedLocals.find((local) => local.id === 'demo-local-centro')?.managerId)
+      .toBe('demo-manager-2')
+    expect(updatedLocals.find((local) => local.id === 'demo-local-unicentro')?.managerId)
+      .toBeNull()
+    expect(users.find((user) => user.id === 'demo-manager')).toMatchObject({
+      status: 'inactive',
+      assignedStore: 'Local Centro',
+    })
+    expect(users.find((user) => user.id === 'demo-manager-2')).toMatchObject({
+      status: 'active',
+      assignedStore: 'Local Centro',
+    })
   })
 })

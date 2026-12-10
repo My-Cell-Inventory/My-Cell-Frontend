@@ -79,15 +79,7 @@ export function LocalesListScreen() {
     if (seller.status === 'active') counts[seller.localId] = (counts[seller.localId] ?? 0) + 1
     return counts
   }, {}), [sellers])
-  const availableManagers = useMemo(() => {
-    if (!selectedLocal) return managers
-    const assignedElsewhere = new Set(locals
-      .filter((local) => local.id !== selectedLocal.id && local.managerId)
-      .map((local) => local.managerId))
-    return managers.filter((manager) => (
-      !assignedElsewhere.has(manager.id) || manager.id === selectedLocal.managerId
-    ))
-  }, [locals, managers, selectedLocal])
+  const availableManagers = managers
   const selectedManager = selectedLocal
     ? users.find((candidate) => candidate.id === selectedLocal.managerId)
     : undefined

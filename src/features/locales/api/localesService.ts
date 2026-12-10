@@ -1,7 +1,8 @@
 import axios from 'axios'
 import { http } from '../../../shared/services/http'
 import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
-import { updateDemoManagerStoreAssignment } from '../../users/api/usersService'
+import { assignDemoManagerToLocal } from '../../users/api/demoManagerAssignments'
+import { listManagedUsers, updateDemoManagerStoreAssignment } from '../../users/api/usersService'
 import type {
   LocalFormValues,
   LocalRecord,
@@ -237,7 +238,9 @@ function requireDemoLocal(locals: LocalRecord[], id: string) {
 export async function listLocals(): Promise<LocalRecord[]> {
   if (isDemoAuthEnabled) {
     await waitForDemo()
-    return readDemoLocals()
+    const locals = readDemoLocals()
+    writeDemoLocals(locals)
+    return locals
   }
 
   try {
@@ -362,20 +365,30 @@ export async function assignLocalManager(
     await waitForDemo()
     const locals = readDemoLocals()
     const current = requireDemoLocal(locals, local.id)
-    if (managerId) {
-      const alreadyAssigned = locals.some((candidate) => (
-        candidate.id !== current.id && candidate.managerId === managerId
-      ))
-      if (alreadyAssigned) {
-        throw new LocalesServiceError('Ese Encargado ya está asignado a otro local.', 409)
-      }
-      updateDemoManagerStoreAssignment(managerId, current.name)
+    let updatedLocals: LocalRecord[]
+    let updatedUsers: Awaited<ReturnType<typeof listManagedUsers>>
+    try {
+      const users = await listManagedUsers()
+      const assignment = assignDemoManagerToLocal(
+        locals,
+        users,
+        current.id,
+        managerId,
+        current.name,
+        managerName,
+      )
+      updatedLocals = assignment.locals
+      updatedUsers = assignment.users
+    } catch (error) {
+      throw new LocalesServiceError(
+        error instanceof Error ? error.message : 'No fue posible asignar el Encargado.',
+        409,
+      )
     }
-    if (current.managerId && current.managerId !== managerId) {
-      updateDemoManagerStoreAssignment(current.managerId, null)
-    }
-    const updated = { ...current, managerId, managerName }
-    writeDemoLocals(locals.map((candidate) => candidate.id === local.id ? updated : candidate))
+    const updated = updatedLocals.find((candidate) => candidate.id === local.id)
+    if (!updated) throw new LocalesServiceError('No se pudo actualizar el local.', 500)
+    localStorage.setItem(localesStorageKey, JSON.stringify(updatedLocals))
+    localStorage.setItem('mycell_demo_users', JSON.stringify(updatedUsers))
     return updated
   }
 

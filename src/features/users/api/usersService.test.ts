@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  createManagedUser,
   getManagedUserModules,
+  listManagedUsers,
+  updateManagedUser,
   updateManagedUserModules,
 } from './usersService'
+import { listLocals } from '../../locales/api/localesService'
 
 describe('managed user modules service', () => {
   beforeEach(() => {
@@ -38,6 +42,58 @@ describe('managed user modules service', () => {
     await expect(getManagedUserModules('demo-manager')).rejects.toMatchObject({
       name: 'UsersServiceError',
       status: 403,
+    })
+  })
+
+  it('rejects a second active manager assigned to the same demo local', async () => {
+    await expect(createManagedUser({
+      firstName: 'Nuevo',
+      lastName: 'Encargado',
+      documentNumber: '88888888',
+      email: 'nuevo.encargado@example.com',
+      role: 'ENCARGADO',
+      enabledModules: [],
+      assignedStore: 'Local Centro',
+      assignedStoreId: 'demo-local-centro',
+      acceptedAge: true,
+    })).rejects.toMatchObject({
+      name: 'UsersServiceError',
+      status: 409,
+      fieldErrors: {
+        assignedStore: 'Este local ya tiene un Encargado activo.',
+      },
+    })
+  })
+
+  it('updates local assignment from user editing and deactivates the prior local manager', async () => {
+    const [users, locals] = await Promise.all([listManagedUsers(), listLocals()])
+    const manager = users.find((user) => user.id === 'demo-manager')
+    if (!manager) throw new Error('Expected seeded manager')
+
+    const updated = await updateManagedUser(
+      manager,
+      {
+        firstName: manager.firstName,
+        lastName: manager.lastName,
+        documentNumber: manager.documentNumber,
+        email: manager.email,
+        role: 'ENCARGADO',
+        enabledModules: manager.enabledModules,
+        assignedStore: 'Local Unicentro',
+        assignedStoreId: 'demo-local-unicentro',
+        acceptedAge: true,
+      },
+      locals,
+    )
+    const [updatedLocals, updatedUsers] = await Promise.all([listLocals(), listManagedUsers()])
+
+    expect(updated.assignedStore).toBe('Local Unicentro')
+    expect(updatedLocals.find((local) => local.id === 'demo-local-centro')?.managerId).toBeNull()
+    expect(updatedLocals.find((local) => local.id === 'demo-local-unicentro')?.managerId)
+      .toBe(manager.id)
+    expect(updatedUsers.find((user) => user.id === 'demo-manager-2')).toMatchObject({
+      status: 'inactive',
+      assignedStore: 'Local Unicentro',
     })
   })
 })
