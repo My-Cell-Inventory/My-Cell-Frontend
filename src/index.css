@@ -3606,6 +3606,17 @@ input:focus-visible {
     flex: 1;
   }
 
+  .local-manager-dialog .users-dialog-actions {
+    align-items: stretch;
+    flex-direction: column-reverse;
+  }
+
+  .local-manager-dialog .users-dialog-actions .button-secondary,
+  .local-manager-dialog .users-dialog-actions .button-primary {
+    width: 100%;
+    flex: 0 0 auto;
+  }
+
   .audit-filters {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;

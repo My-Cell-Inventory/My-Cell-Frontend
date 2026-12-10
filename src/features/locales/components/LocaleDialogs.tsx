@@ -113,6 +113,8 @@ interface ManagerAssignmentDialogProps {
   managers: ManagedUser[]
   currentManagerName: string
   isSaving: boolean
+  serverError: string
+  onClearError: () => void
   onCancel: () => void
   onSubmit: (managerId: string | null) => void
 }
@@ -122,6 +124,8 @@ export function ManagerAssignmentDialog({
   managers,
   currentManagerName,
   isSaving,
+  serverError,
+  onClearError,
   onCancel,
   onSubmit,
 }: ManagerAssignmentDialogProps) {
@@ -131,7 +135,7 @@ export function ManagerAssignmentDialog({
     <div className="users-dialog-backdrop" onMouseDown={(event) => {
       if (event.target === event.currentTarget && !isSaving) onCancel()
     }}>
-      <section className="users-dialog locales-form-dialog" role="dialog" aria-modal="true" aria-labelledby="local-manager-title">
+      <section className="users-dialog locales-form-dialog local-manager-dialog" role="dialog" aria-modal="true" aria-labelledby="local-manager-title">
         <header className="users-dialog-header">
           <h2 id="local-manager-title">Cambiar Encargado · {local.name}</h2>
           <button className="users-dialog-close" type="button" aria-label="Cerrar asignación" onClick={onCancel} disabled={isSaving}>×</button>
@@ -140,7 +144,16 @@ export function ManagerAssignmentDialog({
           <p className="users-dialog-intro">Encargado actual: <strong>{currentManagerName}</strong></p>
           <label className="users-form-field">
             <span>Nuevo Encargado</span>
-            <select value={managerId} onChange={(event) => setManagerId(event.target.value)} disabled={isSaving}>
+            <select
+              value={managerId}
+              onChange={(event) => {
+                setManagerId(event.target.value)
+                onClearError()
+              }}
+              aria-invalid={Boolean(serverError)}
+              aria-describedby={serverError ? 'local-manager-error' : undefined}
+              disabled={isSaving}
+            >
               <option value="">Sin encargado</option>
               {managers.map((manager) => (
                 <option key={manager.id} value={manager.id}>
@@ -152,6 +165,9 @@ export function ManagerAssignmentDialog({
               ))}
             </select>
           </label>
+          {serverError && (
+            <p className="form-error" id="local-manager-error" role="alert">{serverError}</p>
+          )}
           <p className="local-manager-warning">
             ⚠ Al confirmar, el encargado anterior dejará este local y el nuevo encargado recibirá la asignación.
           </p>
@@ -163,7 +179,9 @@ export function ManagerAssignmentDialog({
               onClick={() => onSubmit(managerId || null)}
               disabled={isSaving || managerId === (local.managerId ?? '')}
             >
-              {isSaving ? 'Guardando…' : 'Confirmar cambio'}
+              {isSaving
+                ? <><span className="spinner" aria-hidden="true" /> Guardando…</>
+                : 'Confirmar cambio'}
             </button>
           </footer>
         </div>

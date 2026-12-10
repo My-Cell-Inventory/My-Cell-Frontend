@@ -67,6 +67,7 @@ export function LocalesListScreen() {
   const [selectedSeller, setSelectedSeller] = useState<SellerRecord | undefined>()
   const [sellerFilter, setSellerFilter] = useState('all')
   const [isSaving, setIsSaving] = useState(false)
+  const [managerChangeError, setManagerChangeError] = useState('')
   const [localSaveError, setLocalSaveError] = useState<{
     message: string
     fields: Array<'name' | 'address'>
@@ -79,7 +80,6 @@ export function LocalesListScreen() {
     if (seller.status === 'active') counts[seller.localId] = (counts[seller.localId] ?? 0) + 1
     return counts
   }, {}), [sellers])
-  const availableManagers = managers
   const selectedManager = selectedLocal
     ? users.find((candidate) => candidate.id === selectedLocal.managerId)
     : undefined
@@ -98,6 +98,7 @@ export function LocalesListScreen() {
     setSelectedLocal(undefined)
     setSelectedSeller(undefined)
     setLocalSaveError(undefined)
+    setManagerChangeError('')
   }
 
   const openDialog = (mode: DialogMode, local?: LocalRecord, seller?: SellerRecord) => {
@@ -112,6 +113,7 @@ export function LocalesListScreen() {
       : local)
     setSelectedSeller(seller)
     setLocalSaveError(undefined)
+    setManagerChangeError('')
     setDialogMode(mode)
   }
 
@@ -149,6 +151,7 @@ export function LocalesListScreen() {
 
   const saveManager = async (managerId: string | null) => {
     if (!selectedLocal) return
+    setManagerChangeError('')
     setIsSaving(true)
     try {
       const manager = managers.find((candidate) => candidate.id === managerId)
@@ -169,7 +172,13 @@ export function LocalesListScreen() {
       setSelectedLocal(undefined)
       await reload()
     } catch (requestError) {
-      showToast(getRequestErrorMessage(requestError, 'No fue posible cambiar el encargado.'), 'error')
+      if (requestError instanceof LocalesServiceError && [400, 409].includes(requestError.status)) {
+        setManagerChangeError(requestError.status === 409
+          ? requestError.message || 'El Encargado ya está asignado a otro local.'
+          : requestError.message)
+      } else {
+        showToast(getRequestErrorMessage(requestError, 'No fue posible cambiar el encargado.'), 'error')
+      }
     } finally {
       setIsSaving(false)
     }
@@ -480,11 +489,13 @@ export function LocalesListScreen() {
       {dialogMode === 'manager' && selectedLocal && (
         <ManagerAssignmentDialog
           local={selectedLocal}
-          managers={availableManagers}
+          managers={managers}
           currentManagerName={selectedManager
             ? getDisplayName(selectedManager)
             : selectedLocal.managerName ?? 'Sin encargado'}
           isSaving={isSaving}
+          serverError={managerChangeError}
+          onClearError={() => setManagerChangeError('')}
           onCancel={closeDialog}
           onSubmit={(managerId) => void saveManager(managerId)}
         />

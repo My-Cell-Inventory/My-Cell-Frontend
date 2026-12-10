@@ -1,7 +1,10 @@
 import axios from 'axios'
 import { http } from '../../../shared/services/http'
 import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
-import { assignDemoManagerToLocal } from '../../users/api/demoManagerAssignments'
+import {
+  assignDemoManagerToLocal,
+  reconcileDemoLocalManagers,
+} from '../../users/api/demoManagerAssignments'
 import { listManagedUsers, updateDemoManagerStoreAssignment } from '../../users/api/usersService'
 import type {
   LocalFormValues,
@@ -166,7 +169,11 @@ function writeDemoSellers(sellers: SellerRecord[]) {
 function getApiError(error: unknown, fallback: string) {
   if (axios.isAxiosError(error)) {
     const status = error.response?.status ?? 0
-    const responseMessage = error.response?.data?.message
+    const responseData = error.response?.data as {
+      message?: unknown
+      detail?: unknown
+    } | undefined
+    const responseMessage = responseData?.message ?? responseData?.detail
     return new LocalesServiceError(
       typeof responseMessage === 'string' ? responseMessage : fallback,
       status,
@@ -238,7 +245,7 @@ function requireDemoLocal(locals: LocalRecord[], id: string) {
 export async function listLocals(): Promise<LocalRecord[]> {
   if (isDemoAuthEnabled) {
     await waitForDemo()
-    const locals = readDemoLocals()
+    const locals = reconcileDemoLocalManagers(readDemoLocals(), await listManagedUsers())
     writeDemoLocals(locals)
     return locals
   }
@@ -395,11 +402,18 @@ export async function assignLocalManager(
   try {
     const { data } = await http.put<ApiLocal>(
       `/locales/${encodeURIComponent(local.id)}/encargado`,
-      { id_usuario_encargado: managerId },
+      { id_usuario: managerId },
     )
     return mapApiLocal(data)
   } catch (error) {
-    throw getApiError(error, 'No fue posible cambiar el encargado. Intenta de nuevo.')
+    const apiError = getApiError(error, 'No fue posible cambiar el encargado. Intenta de nuevo.')
+    if (apiError.status === 409 && !/local|encargad/i.test(apiError.message)) {
+      throw new LocalesServiceError(
+        'El Encargado ya está asignado a otro local.',
+        apiError.status,
+      )
+    }
+    throw apiError
   }
 }
 
