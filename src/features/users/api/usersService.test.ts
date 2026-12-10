@@ -96,4 +96,37 @@ describe('managed user modules service', () => {
       assignedStore: 'Local Unicentro',
     })
   })
+
+  it('reactivates an inactive manager when assigning them to an occupied local', async () => {
+    const [users, locals] = await Promise.all([listManagedUsers(), listLocals()])
+    const inactiveManager = users.find((user) => user.id === 'demo-manager-3')
+    if (!inactiveManager) throw new Error('Expected seeded inactive manager')
+
+    const updated = await updateManagedUser(
+      inactiveManager,
+      {
+        firstName: inactiveManager.firstName,
+        lastName: inactiveManager.lastName,
+        documentNumber: inactiveManager.documentNumber,
+        email: inactiveManager.email,
+        role: 'ENCARGADO',
+        enabledModules: inactiveManager.enabledModules,
+        assignedStore: 'Local Centro',
+        assignedStoreId: 'demo-local-centro',
+        acceptedAge: true,
+      },
+      locals,
+    )
+    const [updatedLocals, updatedUsers] = await Promise.all([listLocals(), listManagedUsers()])
+
+    expect(updated).toMatchObject({ status: 'active', assignedStore: 'Local Centro' })
+    expect(updatedLocals.find((local) => local.id === 'demo-local-centro')).toMatchObject({
+      managerId: inactiveManager.id,
+      managerName: `${inactiveManager.firstName} ${inactiveManager.lastName}`,
+    })
+    expect(updatedUsers.find((user) => user.id === 'demo-manager')).toMatchObject({
+      status: 'inactive',
+      assignedStore: 'Local Centro',
+    })
+  })
 })

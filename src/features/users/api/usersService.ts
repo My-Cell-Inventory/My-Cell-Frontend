@@ -619,6 +619,7 @@ export async function updateManagedUser(
     email: values.email.trim().toLowerCase(),
     enabledModules: user.enabledModules,
     assignedStore: user.role === 'ENCARGADO' ? values.assignedStore : null,
+    status: user.role === 'ENCARGADO' && selectedLocal ? 'active' : user.status,
   }
 
   if (isDemoAuthEnabled) {
@@ -641,7 +642,7 @@ export async function updateManagedUser(
       )
     }
 
-    if (user.role === 'ENCARGADO' && selectedLocal && user.status === 'active') {
+    if (user.role === 'ENCARGADO' && selectedLocal) {
       try {
         const assignment = assignDemoManagerToLocal(
           locals,
@@ -650,6 +651,7 @@ export async function updateManagedUser(
           user.id,
           selectedLocal.name,
           `${updatedUser.firstName} ${updatedUser.lastName}`,
+          true,
         )
         localStorage.setItem('mycell_demo_locales', JSON.stringify(assignment.locals))
         writeDemoUsers(assignment.users.map((candidate) => (
@@ -686,6 +688,7 @@ export async function updateManagedUser(
       numero_documento: updatedUser.documentNumber,
       email: updatedUser.email,
       id_local: user.role === 'ENCARGADO' ? selectedLocal?.id : undefined,
+      estado: updatedUser.status === 'active' ? 'activo' : 'inactivo',
     })
     return updatedUser
   } catch (error) {
