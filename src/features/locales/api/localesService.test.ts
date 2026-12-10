@@ -6,6 +6,7 @@ import {
   listLocals,
   listSellers,
   updateLocal,
+  updateSeller,
 } from './localesService'
 import { listManagedUsers } from '../../users/api/usersService'
 
@@ -99,6 +100,67 @@ describe('locales service', () => {
     expect(users.find((user) => user.id === 'demo-manager-2')).toMatchObject({
       status: 'active',
       assignedStore: 'Local Centro',
+    })
+  })
+
+  it('filters sellers by local and activates a seller moved to a different local', async () => {
+    const sellersInCentro = await listSellers('demo-local-centro')
+    const inactiveSeller = sellersInCentro.find((seller) => seller.id === 'demo-seller-brayan')
+    if (!inactiveSeller) throw new Error('Expected seeded inactive seller')
+
+    const moved = await updateSeller(inactiveSeller, {
+      name: inactiveSeller.name,
+      localId: 'demo-local-unicentro',
+    })
+
+    expect(moved).toMatchObject({
+      localId: 'demo-local-unicentro',
+      status: 'active',
+    })
+    await expect(listSellers('demo-local-centro')).resolves.toContainEqual(
+      expect.objectContaining({
+        id: inactiveSeller.id,
+        localId: 'demo-local-centro',
+        status: 'inactive',
+      }),
+    )
+    await expect(listSellers('demo-local-unicentro')).resolves.toContainEqual(moved)
+  })
+
+  it('reports a duplicate active seller in the same local', async () => {
+    await expect(createSeller({
+      name: 'Sofía Martínez',
+      localId: 'demo-local-centro',
+    })).rejects.toMatchObject({
+      name: 'LocalesServiceError',
+      status: 409,
+      fieldErrors: {
+        name: 'Ya existe un vendedor activo con ese nombre en este local.',
+      },
+    })
+  })
+
+  it('keeps the previous seller assignment inactive when transferring an active seller', async () => {
+    const sellersInCentro = await listSellers('demo-local-centro')
+    const seller = sellersInCentro.find((candidate) => candidate.id === 'demo-seller-sofia')
+    if (!seller) throw new Error('Expected seeded Centro seller')
+
+    const transferred = await updateSeller(seller, {
+      name: seller.name,
+      localId: 'demo-local-unicentro',
+    })
+    const sellers = await listSellers()
+
+    expect(sellers.find((candidate) => candidate.id === seller.id)).toMatchObject({
+      localId: 'demo-local-centro',
+      status: 'inactive',
+      salesCount: seller.salesCount,
+    })
+    expect(transferred).toMatchObject({
+      localId: 'demo-local-unicentro',
+      status: 'active',
+      salesCount: 0,
+      damagedCount: 0,
     })
   })
 })

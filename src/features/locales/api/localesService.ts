@@ -105,11 +105,17 @@ interface ApiSeller {
 
 export class LocalesServiceError extends Error {
   readonly status: number
+  readonly fieldErrors: Partial<Record<'name' | 'localId', string>>
 
-  constructor(message: string, status: number) {
+  constructor(
+    message: string,
+    status: number,
+    fieldErrors: Partial<Record<'name' | 'localId', string>> = {},
+  ) {
     super(message)
     this.name = 'LocalesServiceError'
     this.status = status
+    this.fieldErrors = fieldErrors
   }
 }
 
@@ -172,11 +178,47 @@ function getApiError(error: unknown, fallback: string) {
     const responseData = error.response?.data as {
       message?: unknown
       detail?: unknown
+      errors?: unknown
     } | undefined
     const responseMessage = responseData?.message ?? responseData?.detail
+    const rawErrors = responseData?.errors ?? (
+      typeof responseData?.detail === 'object' ? responseData.detail : undefined
+    )
+    const fields: Partial<Record<'name' | 'localId', string>> = {}
+    const fieldNames: Record<string, 'name' | 'localId'> = {
+      nombre: 'name',
+      name: 'name',
+      id_local: 'localId',
+      local_id: 'localId',
+      local: 'localId',
+    }
+    if (Array.isArray(rawErrors)) {
+      rawErrors.forEach((item) => {
+        if (!item || typeof item !== 'object') return
+        const errorItem = item as { loc?: unknown; msg?: unknown; message?: unknown }
+        const location = Array.isArray(errorItem.loc)
+          ? errorItem.loc.at(-1)
+          : errorItem.loc
+        const key = typeof location === 'string' ? fieldNames[location] : undefined
+        const message = errorItem.msg ?? errorItem.message
+        if (key && typeof message === 'string') fields[key] = message
+      })
+    } else if (rawErrors && typeof rawErrors === 'object') {
+      Object.entries(rawErrors).forEach(([field, value]) => {
+        const key = fieldNames[field]
+        const message = Array.isArray(value) ? value[0] : value
+        if (key && typeof message === 'string') fields[key] = message
+      })
+    }
+    if (status === 409 && !fields.name && !fields.localId) {
+      fields.name = typeof responseMessage === 'string'
+        ? responseMessage
+        : 'No fue posible asignar este vendedor al local.'
+    }
     return new LocalesServiceError(
       typeof responseMessage === 'string' ? responseMessage : fallback,
       status,
+      fields,
     )
   }
   return new LocalesServiceError(fallback, 500)
@@ -262,14 +304,17 @@ export async function listLocals(): Promise<LocalRecord[]> {
   }
 }
 
-export async function listSellers(): Promise<SellerRecord[]> {
+export async function listSellers(localId?: string): Promise<SellerRecord[]> {
   if (isDemoAuthEnabled) {
     await waitForDemo()
-    return readDemoSellers()
+    const sellers = readDemoSellers()
+    return localId ? sellers.filter((seller) => seller.localId === localId) : sellers
   }
 
   try {
-    const { data } = await http.get<ApiSeller[]>('/vendedores')
+    const { data } = await http.get<ApiSeller[]>('/vendedores', {
+      params: localId ? { local: localId } : undefined,
+    })
     if (!Array.isArray(data)) {
       throw new LocalesServiceError('La respuesta de vendedores no tiene un formato válido.', 500)
     }
@@ -426,6 +471,17 @@ export async function createSeller(values: SellerFormValues): Promise<SellerReco
     if (local.status !== 'active') {
       throw new LocalesServiceError('No puedes asignar vendedores a un local inactivo.', 400)
     }
+    if (readDemoSellers().some((seller) => (
+      seller.localId === values.localId
+      && seller.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase()
+      && seller.status === 'active'
+    ))) {
+      throw new LocalesServiceError(
+        'Ya existe un vendedor activo con ese nombre en este local.',
+        409,
+        { name: 'Ya existe un vendedor activo con ese nombre en este local.' },
+      )
+    }
     const created: SellerRecord = {
       id: `demo-seller-${Date.now()}`,
       name,
@@ -464,9 +520,68 @@ export async function updateSeller(
     if (assignedLocal.status !== 'active') {
       throw new LocalesServiceError('No puedes asignar vendedores a un local inactivo.', 400)
     }
-    const updated = { ...seller, name, localId: values.localId }
+    if (sellers.some((candidate) => (
+      candidate.id !== seller.id
+      && candidate.localId === values.localId
+      && candidate.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase()
+      && candidate.status === 'active'
+    ))) {
+      throw new LocalesServiceError(
+        'Ya existe un vendedor activo con ese nombre en este local.',
+        409,
+        { name: 'Ya existe un vendedor activo con ese nombre en este local.' },
+      )
+    }
+    if (values.localId !== seller.localId) {
+      const archived = { ...seller, status: 'inactive' as const }
+      const transferred: SellerRecord = {
+        id: `demo-seller-${Date.now()}`,
+        name,
+        localId: values.localId,
+        salesCount: 0,
+        damagedCount: 0,
+        status: 'active',
+      }
+      writeDemoSellers([
+        ...sellers.map((candidate) => candidate.id === seller.id ? archived : candidate),
+        transferred,
+      ])
+      return transferred
+    }
+
+    const updated = { ...seller, name }
     writeDemoSellers(sellers.map((candidate) => candidate.id === seller.id ? updated : candidate))
     return updated
+  }
+
+  if (values.localId !== seller.localId) {
+    if (seller.status === 'active') {
+      try {
+        await http.patch(`/vendedores/${encodeURIComponent(seller.id)}/estado`, { activo: false })
+      } catch (error) {
+        throw getApiError(error, 'No fue posible desactivar al vendedor en el local anterior.')
+      }
+    }
+
+    try {
+      const { data } = await http.post<ApiSeller>('/vendedores', {
+        nombre: name,
+        id_local: values.localId,
+      })
+      return mapApiSeller(data)
+    } catch (error) {
+      if (seller.status === 'active') {
+        try {
+          await http.patch(`/vendedores/${encodeURIComponent(seller.id)}/estado`, { activo: true })
+        } catch {
+          throw new LocalesServiceError(
+            'No se pudo completar el traslado ni restaurar el estado anterior del vendedor.',
+            500,
+          )
+        }
+      }
+      throw getApiError(error, 'No fue posible activar al vendedor en el nuevo local.')
+    }
   }
 
   try {
@@ -474,7 +589,12 @@ export async function updateSeller(
       `/vendedores/${encodeURIComponent(seller.id)}`,
       { nombre: name, id_local: values.localId },
     )
-    return mapApiSeller(data)
+    const updated = mapApiSeller(data)
+    if (values.localId !== seller.localId && seller.status === 'inactive') {
+      await http.patch(`/vendedores/${encodeURIComponent(seller.id)}/estado`, { activo: true })
+      return { ...updated, status: 'active' }
+    }
+    return updated
   } catch (error) {
     throw getApiError(error, 'No fue posible actualizar el vendedor. Intenta de nuevo.')
   }

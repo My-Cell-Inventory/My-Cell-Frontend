@@ -3264,7 +3264,6 @@ input:focus-visible {
   display: none;
 }
 
-.local-sellers-loading,
 .local-sellers-empty {
   padding: 28px 16px;
   color: var(--color-muted);
@@ -3274,6 +3273,34 @@ input:focus-visible {
 
 .local-sellers-empty p {
   margin: 0 0 12px;
+}
+
+.seller-list-skeleton {
+  display: grid;
+  gap: 8px;
+  padding: 10px 13px;
+}
+
+.seller-skeleton-rows {
+  display: grid;
+}
+
+.seller-skeleton-row {
+  display: grid;
+  min-height: 48px;
+  grid-template-columns: 1.4fr 1fr .7fr .6fr .7fr;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.seller-skeleton-row .locales-skeleton {
+  min-height: 12px;
+}
+
+.seller-skeleton-cards {
+  display: none;
 }
 
 .locales-empty-state {
@@ -3479,10 +3506,33 @@ input:focus-visible {
     display: none;
   }
 
-  .local-sellers-cards {
+  .local-sellers-cards,
+  .seller-skeleton-cards {
     display: grid;
     gap: 9px;
     padding: 10px;
+  }
+
+  .seller-skeleton-rows {
+    display: none;
+  }
+
+  .seller-skeleton-card {
+    display: grid;
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-surface);
+  }
+
+  .seller-skeleton-card .locales-skeleton:first-child {
+    width: 65%;
+    min-height: 16px;
+  }
+
+  .seller-skeleton-card .locales-skeleton:not(:first-child) {
+    min-height: 12px;
   }
 
   .seller-card {

@@ -194,6 +194,9 @@ interface SellerFormDialogProps {
   seller?: SellerRecord
   locals: LocalRecord[]
   isSaving: boolean
+  serverError?: string
+  serverErrors?: Partial<Record<'name' | 'localId', string>>
+  onClearServerError: (field: 'name' | 'localId') => void
   onCancel: () => void
   onSubmit: (values: SellerFormValues) => void
 }
@@ -202,6 +205,9 @@ export function SellerFormDialog({
   seller,
   locals,
   isSaving,
+  serverError,
+  serverErrors = {},
+  onClearServerError,
   onCancel,
   onSubmit,
 }: SellerFormDialogProps) {
@@ -236,30 +242,51 @@ export function SellerFormDialog({
             <input
               autoFocus
               value={values.name}
-              onChange={(event) => setValues((current) => ({ ...current, name: event.target.value }))}
+              aria-invalid={Boolean(serverErrors.name)}
+              aria-describedby={serverErrors.name ? 'seller-name-error' : undefined}
+              onChange={(event) => {
+                setValues((current) => ({ ...current, name: event.target.value }))
+                onClearServerError('name')
+              }}
               placeholder="Nombre y apellidos"
               maxLength={120}
               disabled={isSaving}
             />
+            {serverErrors.name && (
+              <small className="users-field-error" id="seller-name-error">{serverErrors.name}</small>
+            )}
           </label>
           <label className="users-form-field">
             <span>Local asignado</span>
             <select
               value={values.localId}
-              onChange={(event) => setValues((current) => ({ ...current, localId: event.target.value }))}
+              aria-invalid={Boolean(serverErrors.localId)}
+              aria-describedby={serverErrors.localId ? 'seller-local-error' : undefined}
+              onChange={(event) => {
+                setValues((current) => ({ ...current, localId: event.target.value }))
+                onClearServerError('localId')
+              }}
               disabled={isSaving}
             >
               <option value="">Selecciona un local</option>
-              {locals.filter((local) => local.status === 'active').map((local) => (
+              {locals.filter((local) => (
+                local.status === 'active' || local.id === seller?.localId
+              )).map((local) => (
                 <option key={local.id} value={local.id}>{local.name}</option>
               ))}
             </select>
+            {serverErrors.localId && (
+              <small className="users-field-error" id="seller-local-error">{serverErrors.localId}</small>
+            )}
           </label>
           {error && <p className="form-error" role="alert">{error}</p>}
+          {serverError && Object.keys(serverErrors).length === 0 && (
+            <p className="form-error" role="alert">{serverError}</p>
+          )}
           <footer className="users-dialog-actions">
             <button className="button-secondary" type="button" onClick={onCancel} disabled={isSaving}>Cancelar</button>
             <button className="button-primary" type="submit" disabled={isSaving || !locals.some((local) => local.status === 'active')}>
-              {isSaving ? 'Guardando…' : 'Guardar'}
+              {isSaving ? <><span className="spinner" aria-hidden="true" /> Guardando…</> : 'Guardar'}
             </button>
           </footer>
         </form>

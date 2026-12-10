@@ -58,16 +58,45 @@ function LocalesSkeleton() {
   )
 }
 
+function SellerListSkeleton() {
+  return (
+    <div className="seller-list-skeleton" role="status" aria-label="Cargando vendedores">
+      <div className="seller-skeleton-rows">
+        {Array.from({ length: 4 }, (_, index) => (
+          <div className="seller-skeleton-row" key={index}>
+            {Array.from({ length: 5 }, (_, cellIndex) => (
+              <span className="locales-skeleton" key={cellIndex} />
+            ))}
+          </div>
+        ))}
+      </div>
+      <div className="seller-skeleton-cards">
+        {Array.from({ length: 3 }, (_, index) => (
+          <div className="seller-skeleton-card" key={index}>
+            <span className="locales-skeleton" />
+            <span className="locales-skeleton" />
+            <span className="locales-skeleton" />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export function LocalesListScreen() {
   const { user: actor } = useAuth()
   const { showToast } = useToast()
+  const [sellerFilter, setSellerFilter] = useState('all')
   const { locals, sellers, users, isLoading, error, reload } = useLocales()
   const [dialogMode, setDialogMode] = useState<DialogMode | null>(null)
   const [selectedLocal, setSelectedLocal] = useState<LocalRecord | undefined>()
   const [selectedSeller, setSelectedSeller] = useState<SellerRecord | undefined>()
-  const [sellerFilter, setSellerFilter] = useState('all')
   const [isSaving, setIsSaving] = useState(false)
   const [managerChangeError, setManagerChangeError] = useState('')
+  const [sellerSaveError, setSellerSaveError] = useState<{
+    message: string
+    fields: Partial<Record<'name' | 'localId', string>>
+  }>()
   const [localSaveError, setLocalSaveError] = useState<{
     message: string
     fields: Array<'name' | 'address'>
@@ -99,6 +128,7 @@ export function LocalesListScreen() {
     setSelectedSeller(undefined)
     setLocalSaveError(undefined)
     setManagerChangeError('')
+    setSellerSaveError(undefined)
   }
 
   const openDialog = (mode: DialogMode, local?: LocalRecord, seller?: SellerRecord) => {
@@ -114,6 +144,7 @@ export function LocalesListScreen() {
     setSelectedSeller(seller)
     setLocalSaveError(undefined)
     setManagerChangeError('')
+    setSellerSaveError(undefined)
     setDialogMode(mode)
   }
 
@@ -206,6 +237,7 @@ export function LocalesListScreen() {
   }
 
   const saveSeller = async (values: SellerFormValues) => {
+    setSellerSaveError(undefined)
     setIsSaving(true)
     try {
       const saved = selectedSeller
@@ -224,7 +256,19 @@ export function LocalesListScreen() {
       setSelectedSeller(undefined)
       await reload()
     } catch (requestError) {
-      showToast(getRequestErrorMessage(requestError, 'No fue posible guardar el vendedor.'), 'error')
+      if (requestError instanceof LocalesServiceError && [400, 409].includes(requestError.status)) {
+        const fields = { ...requestError.fieldErrors }
+        if (requestError.status === 400 && !fields.name && !fields.localId) {
+          fields.name = 'Revisa este campo.'
+          fields.localId = 'Selecciona un local válido.'
+        }
+        setSellerSaveError({
+          message: requestError.message,
+          fields,
+        })
+      } else {
+        showToast(getRequestErrorMessage(requestError, 'No fue posible guardar el vendedor.'), 'error')
+      }
     } finally {
       setIsSaving(false)
     }
@@ -249,6 +293,17 @@ export function LocalesListScreen() {
     } finally {
       setIsSaving(false)
     }
+  }
+
+  const clearSellerServerError = (field: 'name' | 'localId') => {
+    setSellerSaveError((current) => {
+      if (!current) return undefined
+      const fields = { ...current.fields }
+      delete fields[field]
+      return Object.keys(fields).length > 0
+        ? { ...current, fields }
+        : undefined
+    })
   }
 
   return (
@@ -366,16 +421,22 @@ export function LocalesListScreen() {
         </header>
 
         {isLoading
-          ? <div className="local-sellers-loading" role="status">Cargando vendedores…</div>
+          ? <SellerListSkeleton />
           : visibleSellers.length === 0
             ? (
               <div className="local-sellers-empty">
                 <p>No hay vendedores para mostrar.</p>
-                {locals.some((local) => local.status === 'active') && (
-                  <button className="button-secondary" type="button" onClick={() => openDialog('create-seller')}>
-                    Registrar vendedor
-                  </button>
-                )}
+                <button
+                  className="button-secondary"
+                  type="button"
+                  onClick={() => openDialog('create-seller')}
+                  disabled={!locals.some((local) => local.status === 'active')}
+                  title={!locals.some((local) => local.status === 'active')
+                    ? 'Registra primero un local activo'
+                    : undefined}
+                >
+                  Registrar vendedor
+                </button>
               </div>
             )
             : (
@@ -501,10 +562,27 @@ export function LocalesListScreen() {
         />
       )}
       {dialogMode === 'create-seller' && (
-        <SellerFormDialog locals={locals} isSaving={isSaving} onCancel={closeDialog} onSubmit={(values) => void saveSeller(values)} />
+        <SellerFormDialog
+          locals={locals}
+          isSaving={isSaving}
+          serverError={sellerSaveError?.message}
+          serverErrors={sellerSaveError?.fields}
+          onClearServerError={clearSellerServerError}
+          onCancel={closeDialog}
+          onSubmit={(values) => void saveSeller(values)}
+        />
       )}
       {dialogMode === 'edit-seller' && selectedSeller && (
-        <SellerFormDialog seller={selectedSeller} locals={locals} isSaving={isSaving} onCancel={closeDialog} onSubmit={(values) => void saveSeller(values)} />
+        <SellerFormDialog
+          seller={selectedSeller}
+          locals={locals}
+          isSaving={isSaving}
+          serverError={sellerSaveError?.message}
+          serverErrors={sellerSaveError?.fields}
+          onClearServerError={clearSellerServerError}
+          onCancel={closeDialog}
+          onSubmit={(values) => void saveSeller(values)}
+        />
       )}
     </section>
   )
