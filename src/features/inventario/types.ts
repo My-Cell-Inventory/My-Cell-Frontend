@@ -57,6 +57,13 @@ export interface InventoryRecord {
   totalValue: number
 }
 
+export interface KardexMovement {
+  type: string
+  quantity: number
+  recordedAt: string
+  origin: string
+}
+
 export type ManualEntryField = 'supplierId' | 'documentNumber' | 'documentDate' | 'localId'
 export type ManualEntryLineField = 'productName' | 'categoryId' | 'quantity' | 'unitCost'
 

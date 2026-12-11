@@ -3832,6 +3832,14 @@ input:focus-visible {
     padding: 15px 17px;
   }
 
+  .inventory-kardex-content {
+    padding: 12px 14px;
+  }
+
+  .inventory-kardex-dialog .users-dialog-actions {
+    padding: 12px 17px max(12px, env(safe-area-inset-bottom));
+  }
+
   .users-dialog-form {
     gap: 15px;
     padding: 16px 17px 18px;
@@ -5203,6 +5211,78 @@ input:focus-visible {
   display: none;
 }
 
+.inventory-kardex-button {
+  white-space: nowrap;
+}
+
+.inventory-kardex-dialog {
+  width: min(100%, 900px);
+}
+
+.inventory-kardex-dialog .users-dialog-header p {
+  margin: 5px 0 0;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.inventory-kardex-content {
+  min-height: 180px;
+  overflow-y: auto;
+  padding: 16px 20px;
+}
+
+.inventory-kardex-content .inventory-empty-state {
+  min-height: 150px;
+}
+
+.inventory-kardex-dialog .users-dialog-actions {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 14px 20px 18px;
+}
+
+.kardex-table-wrap {
+  overflow: hidden;
+}
+
+.kardex-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-blue);
+  background: var(--color-surface);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.kardex-badge.is-inflow,
+.kardex-timeline-marker.is-inflow {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.kardex-badge.is-outflow,
+.kardex-timeline-marker.is-outflow {
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
+.kardex-badge.is-adjustment,
+.kardex-timeline-marker.is-adjustment {
+  border-color: var(--color-blue);
+  color: var(--color-blue);
+}
+
+.kardex-timeline {
+  display: none;
+}
+
+.kardex-skeleton {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .inventory-low-stock {
   color: var(--color-error);
   font-weight: 800;
@@ -5884,6 +5964,74 @@ input:focus-visible {
     display: grid;
     gap: 9px;
     padding: 12px;
+  }
+
+  .kardex-table-wrap {
+    display: none;
+  }
+
+  .kardex-timeline {
+    position: relative;
+    display: grid;
+    gap: 12px;
+    margin: 0;
+    padding: 4px 0 4px 20px;
+    list-style: none;
+  }
+
+  .kardex-timeline::before {
+    position: absolute;
+    top: 10px;
+    bottom: 10px;
+    left: 7px;
+    width: 2px;
+    background: var(--color-border);
+    content: '';
+  }
+
+  .kardex-timeline-item {
+    position: relative;
+    min-width: 0;
+  }
+
+  .kardex-timeline-marker {
+    position: absolute;
+    top: 16px;
+    left: -18px;
+    width: 13px;
+    height: 13px;
+    border: 2px solid var(--color-blue);
+    border-radius: 50%;
+    background: var(--color-surface);
+  }
+
+  .kardex-timeline-item article {
+    min-width: 0;
+    padding: 14px;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-surface);
+  }
+
+  .kardex-timeline-item article header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .kardex-timeline-item time {
+    display: block;
+    margin-top: 9px;
+    color: var(--color-muted);
+    font-size: 11px;
+  }
+
+  .kardex-timeline-item p {
+    margin: 8px 0 0;
+    overflow-wrap: anywhere;
+    color: var(--color-text);
+    font-size: 12px;
   }
 
   .inventory-mobile-total {
