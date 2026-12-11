@@ -8,6 +8,7 @@ import {
   deleteCategory,
   ProductosServiceError,
   updateCategory,
+  updateCategoryStatus,
   updateProduct,
   updateProductStatus,
 } from '../api/productosService'
@@ -28,9 +29,9 @@ function formatCurrency(value: number | null) {
   }).format(value)
 }
 
-function ProductsSkeleton() {
+function ProductsSkeleton({ loadingCategories = false }: { loadingCategories?: boolean }) {
   return (
-    <div className="products-skeleton" role="status" aria-label="Cargando productos">
+    <div className="products-skeleton" role="status" aria-label={loadingCategories ? 'Cargando categorías' : 'Cargando productos'}>
       {Array.from({ length: 6 }, (_, rowIndex) => (
         <div className="products-skeleton-row" key={rowIndex}>
           {Array.from({ length: 7 }, (_, cellIndex) => (
@@ -56,7 +57,10 @@ export function ProductsScreen() {
   const [selectedCategory, setSelectedCategory] = useState<ProductCategory>()
   const [categoryToDelete, setCategoryToDelete] = useState<ProductCategory>()
   const [isCategoryFormOpen, setIsCategoryFormOpen] = useState(false)
-  const [categorySaveError, setCategorySaveError] = useState('')
+  const [categorySaveError, setCategorySaveError] = useState<{
+    message: string
+    fields: Partial<Record<'name' | 'margin', string>>
+  }>()
   const [isSaving, setIsSaving] = useState(false)
   const [saveError, setSaveError] = useState<{
     message: string
@@ -190,15 +194,15 @@ export function ProductsScreen() {
     }
   }
 
-  const saveCategory = async (name: string) => {
-    setCategorySaveError('')
+  const saveCategory = async (values: { name: string; defaultMargin: number }) => {
+    setCategorySaveError(undefined)
     setIsSaving(true)
     try {
       if (selectedCategory) {
-        await updateCategory(selectedCategory.id, name)
+        await updateCategory(selectedCategory.id, values)
         showToast('Categoría actualizada', 'success')
       } else {
-        await createCategory(name)
+        await createCategory(values.name, values.defaultMargin)
         showToast('Categoría creada', 'success')
       }
       setIsCategoryFormOpen(false)
@@ -206,12 +210,31 @@ export function ProductsScreen() {
       await reload()
     } catch (requestError) {
       if (requestError instanceof ProductosServiceError && [400, 409].includes(requestError.status)) {
-        setCategorySaveError(requestError.fieldErrors.name ?? requestError.message)
+        setCategorySaveError({
+          message: requestError.message,
+          fields: requestError.fieldErrors,
+        })
       } else {
         showToast(requestError instanceof ProductosServiceError
           ? requestError.message
           : 'No fue posible guardar la categoría.', 'error')
       }
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const toggleCategoryStatus = async (category: ProductCategory) => {
+    setIsSaving(true)
+    try {
+      const nextStatus = category.status === 'active' ? 'inactive' : 'active'
+      await updateCategoryStatus(category, nextStatus)
+      showToast(nextStatus === 'active' ? 'Categoría reactivada' : 'Categoría desactivada', 'success')
+      await reload()
+    } catch (requestError) {
+      showToast(requestError instanceof ProductosServiceError
+        ? requestError.message
+        : 'No fue posible actualizar el estado de la categoría.', 'error')
     } finally {
       setIsSaving(false)
     }
@@ -276,7 +299,7 @@ export function ProductsScreen() {
         )}
       </nav>
 
-      {isLoading ? <ProductsSkeleton /> : error ? (
+      {isLoading ? <ProductsSkeleton loadingCategories={tab === 'categories'} /> : error ? (
         <div className="products-empty-state">
           <p>{error}</p>
           <button className="button-secondary" type="button" onClick={() => void reload()}>Reintentar</button>
@@ -406,7 +429,7 @@ export function ProductsScreen() {
                 <PendingProductCard
                   key={product.id}
                   product={product}
-                  categories={categories}
+                  categories={categories.filter((category) => category.status === 'active')}
                   isSaving={isSaving}
                   onEdit={() => openForm(product)}
                   onComplete={(values) => completePendingProduct(product, values)}
@@ -420,14 +443,14 @@ export function ProductsScreen() {
           <header className="products-category-heading">
             <div>
               <h2>Categorías de productos</h2>
-              <p>Organiza el catálogo. Las categorías con productos asignados no se pueden eliminar.</p>
+              <p>Organiza tus productos y define el margen sugerido para cada categoría.</p>
             </div>
             <button
               className="button-primary"
               type="button"
               onClick={() => {
                 setSelectedCategory(undefined)
-                setCategorySaveError('')
+                setCategorySaveError(undefined)
                 setIsCategoryFormOpen(true)
               }}
             >
@@ -437,19 +460,36 @@ export function ProductsScreen() {
           {categories.length === 0 ? (
             <div className="products-empty-state">
               <p>Aún no hay categorías. Crea una para asignarla a tus productos.</p>
+              <button
+                className="button-primary"
+                type="button"
+                onClick={() => {
+                  setSelectedCategory(undefined)
+                  setCategorySaveError(undefined)
+                  setIsCategoryFormOpen(true)
+                }}
+              >
+                Crear categoría
+              </button>
             </div>
           ) : (
             <>
               <div className="products-category-table-wrap">
                 <table className="products-table">
-                  <thead><tr><th>Categoría</th><th>Productos asignados</th><th>Acciones</th></tr></thead>
+                  <thead><tr><th>Categoría</th><th>Productos asignados</th><th>Margen por defecto</th><th>Estado</th><th>Acciones</th></tr></thead>
                   <tbody>
                     {categories.map((category) => {
                       const count = products.filter((product) => product.categoryId === category.id).length
                       return (
-                        <tr key={category.id}>
+                        <tr className={category.status === 'inactive' ? 'is-inactive-row' : ''} key={category.id}>
                           <td><strong>{category.name}</strong></td>
                           <td>{count}</td>
+                          <td>{category.defaultMargin} %</td>
+                          <td>
+                            <span className={`product-status-badge ${category.status === 'active' ? 'is-active' : 'is-inactive'}`}>
+                              {category.status === 'active' ? 'Activa' : 'Inactiva'}
+                            </span>
+                          </td>
                           <td>
                             <div className="products-row-actions">
                               <button
@@ -457,7 +497,7 @@ export function ProductsScreen() {
                                 type="button"
                                 onClick={() => {
                                   setSelectedCategory(category)
-                                  setCategorySaveError('')
+                                  setCategorySaveError(undefined)
                                   setIsCategoryFormOpen(true)
                                 }}
                               >
@@ -466,8 +506,16 @@ export function ProductsScreen() {
                               <button
                                 className="button-secondary"
                                 type="button"
+                                onClick={() => void toggleCategoryStatus(category)}
+                                disabled={isSaving}
+                              >
+                                {category.status === 'active' ? 'Desactivar' : 'Reactivar'}
+                              </button>
+                              <button
+                                className="button-secondary"
+                                type="button"
                                 onClick={() => setCategoryToDelete(category)}
-                                disabled={count > 0}
+                                disabled={count > 0 || isSaving}
                                 title={count > 0 ? 'Reasigna primero los productos de esta categoría' : 'Eliminar categoría'}
                               >
                                 Eliminar
@@ -490,17 +538,25 @@ export function ProductsScreen() {
                   const count = products.filter((product) => product.categoryId === category.id).length
                   return (
                     <article className="products-category-card" key={category.id}>
-                      <div>
-                        <h3>{category.name}</h3>
-                        <p>{count} {count === 1 ? 'producto asignado' : 'productos asignados'}</p>
+                      <div className="products-category-card-heading">
+                        <div>
+                          <h3>{category.name}</h3>
+                          <p>{count} {count === 1 ? 'producto asignado' : 'productos asignados'}</p>
+                        </div>
+                        <span className={`product-status-badge ${category.status === 'active' ? 'is-active' : 'is-inactive'}`}>
+                          {category.status === 'active' ? 'Activa' : 'Inactiva'}
+                        </span>
                       </div>
+                      <p className="products-category-margin">
+                        Margen por defecto: <strong>{category.defaultMargin} %</strong>
+                      </p>
                       <div className="products-row-actions">
                         <button
                           className="button-secondary"
                           type="button"
                           onClick={() => {
                             setSelectedCategory(category)
-                            setCategorySaveError('')
+                            setCategorySaveError(undefined)
                             setIsCategoryFormOpen(true)
                           }}
                         >
@@ -509,8 +565,16 @@ export function ProductsScreen() {
                         <button
                           className="button-secondary"
                           type="button"
+                          onClick={() => void toggleCategoryStatus(category)}
+                          disabled={isSaving}
+                        >
+                          {category.status === 'active' ? 'Desactivar' : 'Reactivar'}
+                        </button>
+                        <button
+                          className="button-secondary"
+                          type="button"
                           onClick={() => setCategoryToDelete(category)}
-                          disabled={count > 0}
+                          disabled={count > 0 || isSaving}
                           title={count > 0 ? 'Reasigna primero los productos de esta categoría' : 'Eliminar categoría'}
                         >
                           Eliminar
@@ -555,7 +619,9 @@ export function ProductsScreen() {
       {isFormOpen && (
         <ProductFormDialog
           product={selectedProduct}
-          categories={categories}
+          categories={categories.filter((category) => (
+            category.status === 'active' || category.id === selectedProduct?.categoryId
+          ))}
           isSaving={isSaving}
           serverError={saveError?.message}
           serverErrors={saveError?.fields}
@@ -572,14 +638,15 @@ export function ProductsScreen() {
         <CategoryFormDialog
           category={selectedCategory}
           isSaving={isSaving}
-          serverError={categorySaveError}
+          serverError={categorySaveError?.message}
+          serverErrors={categorySaveError?.fields}
           onCancel={() => {
             if (isSaving) return
             setIsCategoryFormOpen(false)
             setSelectedCategory(undefined)
-            setCategorySaveError('')
+            setCategorySaveError(undefined)
           }}
-          onSubmit={(name) => void saveCategory(name)}
+          onSubmit={(values) => void saveCategory(values)}
         />
       )}
 

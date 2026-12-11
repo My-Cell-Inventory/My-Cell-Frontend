@@ -4,6 +4,7 @@ export interface ProductCategory {
   id: string
   name: string
   defaultMargin: number
+  status: ProductStatus
 }
 
 export interface ProductRecord {

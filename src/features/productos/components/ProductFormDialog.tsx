@@ -128,7 +128,13 @@ export function ProductFormDialog({
               >
                 <option value="">Sin categoría</option>
                 {categories.map((category) => (
-                  <option key={category.id} value={category.id}>{category.name}</option>
+                  <option
+                    key={category.id}
+                    value={category.id}
+                    disabled={category.status === 'inactive' && category.id !== product?.categoryId}
+                  >
+                    {category.name}{category.status === 'inactive' ? ' (Inactiva)' : ''}
+                  </option>
                 ))}
               </select>
               {serverErrors.categoryId && <small className="users-field-error">{serverErrors.categoryId}</small>}

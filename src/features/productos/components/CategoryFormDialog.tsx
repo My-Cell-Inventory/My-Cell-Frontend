@@ -5,28 +5,37 @@ interface CategoryFormDialogProps {
   category?: ProductCategory
   isSaving: boolean
   serverError?: string
+  serverErrors?: Partial<Record<'name' | 'margin', string>>
   onCancel: () => void
-  onSubmit: (name: string) => void
+  onSubmit: (values: { name: string; defaultMargin: number }) => void
 }
 
 export function CategoryFormDialog({
   category,
   isSaving,
   serverError,
+  serverErrors = {},
   onCancel,
   onSubmit,
 }: CategoryFormDialogProps) {
   const [name, setName] = useState(category?.name ?? '')
+  const [defaultMargin, setDefaultMargin] = useState<number | ''>(category?.defaultMargin ?? 100)
   const [error, setError] = useState('')
+  const [invalidFields, setInvalidFields] = useState<Array<'name' | 'margin'>>([])
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!name.trim()) {
-      setError('Escribe el nombre de la categoría.')
+    const invalid: typeof invalidFields = []
+    if (!name.trim()) invalid.push('name')
+    if (defaultMargin === '' || !Number.isFinite(defaultMargin) || defaultMargin < 0) invalid.push('margin')
+    if (invalid.length) {
+      setInvalidFields(invalid)
+      setError('Revisa los campos marcados antes de guardar.')
       return
     }
     setError('')
-    onSubmit(name)
+    setInvalidFields([])
+    onSubmit({ name, defaultMargin: Number(defaultMargin) })
   }
 
   return (
@@ -45,16 +54,38 @@ export function CategoryFormDialog({
               autoFocus
               value={name}
               maxLength={80}
-              aria-invalid={Boolean(error || serverError)}
+              aria-invalid={invalidFields.includes('name') || Boolean(serverErrors.name)}
               onChange={(event) => {
                 setName(event.target.value)
                 setError('')
+                setInvalidFields((current) => current.filter((field) => field !== 'name'))
               }}
               placeholder="Ej. Accesorios"
               disabled={isSaving}
             />
+            {serverErrors.name && <small className="users-field-error">{serverErrors.name}</small>}
           </label>
-          {(error || serverError) && (
+
+          <label className="users-form-field">
+            <span>Margen por defecto (%)</span>
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              value={defaultMargin}
+              aria-invalid={invalidFields.includes('margin') || Boolean(serverErrors.margin)}
+              onChange={(event) => {
+                setDefaultMargin(event.target.value === '' ? '' : Number(event.target.value))
+                setError('')
+                setInvalidFields((current) => current.filter((field) => field !== 'margin'))
+              }}
+              disabled={isSaving}
+            />
+            <small className="users-field-help">Se usará como sugerencia inicial al fijar el margen de un producto.</small>
+            {serverErrors.margin && <small className="users-field-error">{serverErrors.margin}</small>}
+          </label>
+
+          {(error || (serverError && Object.keys(serverErrors).length === 0)) && (
             <p className="form-error" role="alert">{serverError ?? error}</p>
           )}
           <footer className="users-dialog-actions">
