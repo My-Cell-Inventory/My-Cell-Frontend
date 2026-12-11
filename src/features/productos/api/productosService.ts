@@ -4,6 +4,7 @@ import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
 import type {
   PriceHistoryRecord,
   ProductCategory,
+  ProductCost,
   ProductFormValues,
   ProductRecord,
   ProductStatus,
@@ -24,14 +25,14 @@ const initialCategories: ProductCategory[] = [
 ]
 
 const initialProducts: ProductRecord[] = [
-  { id: 'demo-product-1', name: 'Funda iPhone 14 negra', categoryId: 'cat-fundas', categoryName: 'Fundas', averageCost: 4500, margin: 167, salePrice: 12000, minimumStock: 10, warrantyDays: 30, stockTotal: 42, status: 'active', hasMovements: true },
-  { id: 'demo-product-2', name: 'Funda Samsung A54 transparente', categoryId: 'cat-fundas', categoryName: 'Fundas', averageCost: 3800, margin: 161, salePrice: 9900, minimumStock: 10, warrantyDays: 30, stockTotal: 21, status: 'active', hasMovements: true },
-  { id: 'demo-product-3', name: 'Vidrio templado iPhone 13', categoryId: 'cat-protectores', categoryName: 'Protectores', averageCost: 2500, margin: 220, salePrice: 8000, minimumStock: 15, warrantyDays: 15, stockTotal: 72, status: 'active', hasMovements: true },
-  { id: 'demo-product-4', name: 'Vidrio templado Samsung A14', categoryId: 'cat-protectores', categoryName: 'Protectores', averageCost: 2200, margin: 218, salePrice: 7000, minimumStock: 15, warrantyDays: 15, stockTotal: 34, status: 'active', hasMovements: true },
-  { id: 'demo-product-5', name: 'Cargador rápido 20W USB-C', categoryId: 'cat-cargadores', categoryName: 'Cargadores', averageCost: 18000, margin: 94, salePrice: 35000, minimumStock: 5, warrantyDays: 90, stockTotal: 15, status: 'active', hasMovements: true },
-  { id: 'demo-product-6', name: 'Cable USB-C a Lightning 1 m', categoryId: 'cat-cables', categoryName: 'Cables', averageCost: 6500, margin: 131, salePrice: 15000, minimumStock: 8, warrantyDays: 60, stockTotal: 34, status: 'active', hasMovements: true },
-  { id: 'demo-product-7', name: 'Audífonos Bluetooth TWS Pro', categoryId: 'cat-audio', categoryName: 'Audio', averageCost: 32000, margin: 103, salePrice: 65000, minimumStock: 4, warrantyDays: 180, stockTotal: 12, status: 'active', hasMovements: true },
-  { id: 'demo-product-8', name: 'Power bank 10.000 mAh', categoryId: 'cat-cargadores', categoryName: 'Cargadores', averageCost: 38000, margin: null, salePrice: null, minimumStock: 3, warrantyDays: 180, stockTotal: 9, status: 'active', hasMovements: false },
+  { id: 'demo-product-1', name: 'Funda iPhone 14 negra', categoryId: 'cat-fundas', categoryName: 'Fundas', averageCost: 4500, margin: 167, salePrice: 12000, minimumStock: 10, warrantyDays: 30, stockTotal: 42, stockByLocal: { 'demo-local-centro': 24, 'demo-local-unicentro': 18 }, status: 'active', hasMovements: true },
+  { id: 'demo-product-2', name: 'Funda Samsung A54 transparente', categoryId: 'cat-fundas', categoryName: 'Fundas', averageCost: 3800, margin: 161, salePrice: 9900, minimumStock: 10, warrantyDays: 30, stockTotal: 21, stockByLocal: { 'demo-local-centro': 6, 'demo-local-unicentro': 15 }, status: 'active', hasMovements: true },
+  { id: 'demo-product-3', name: 'Vidrio templado iPhone 13', categoryId: 'cat-protectores', categoryName: 'Protectores', averageCost: 2500, margin: 220, salePrice: 8000, minimumStock: 15, warrantyDays: 15, stockTotal: 72, stockByLocal: { 'demo-local-centro': 40, 'demo-local-unicentro': 32 }, status: 'active', hasMovements: true },
+  { id: 'demo-product-4', name: 'Vidrio templado Samsung A14', categoryId: 'cat-protectores', categoryName: 'Protectores', averageCost: 2200, margin: 218, salePrice: 7000, minimumStock: 15, warrantyDays: 15, stockTotal: 34, stockByLocal: { 'demo-local-centro': 9, 'demo-local-unicentro': 25 }, status: 'active', hasMovements: true },
+  { id: 'demo-product-5', name: 'Cargador rápido 20W USB-C', categoryId: 'cat-cargadores', categoryName: 'Cargadores', averageCost: 18000, margin: 94, salePrice: 35000, minimumStock: 5, warrantyDays: 90, stockTotal: 15, stockByLocal: { 'demo-local-centro': 12, 'demo-local-unicentro': 3 }, status: 'active', hasMovements: true },
+  { id: 'demo-product-6', name: 'Cable USB-C a Lightning 1 m', categoryId: 'cat-cables', categoryName: 'Cables', averageCost: 6500, margin: 131, salePrice: 15000, minimumStock: 8, warrantyDays: 60, stockTotal: 34, stockByLocal: { 'demo-local-centro': 20, 'demo-local-unicentro': 14 }, status: 'active', hasMovements: true },
+  { id: 'demo-product-7', name: 'Audífonos Bluetooth TWS Pro', categoryId: 'cat-audio', categoryName: 'Audio', averageCost: 32000, margin: 103, salePrice: 65000, minimumStock: 4, warrantyDays: 180, stockTotal: 12, stockByLocal: { 'demo-local-centro': 7, 'demo-local-unicentro': 5 }, status: 'active', hasMovements: true },
+  { id: 'demo-product-8', name: 'Power bank 10.000 mAh', categoryId: 'cat-cargadores', categoryName: 'Cargadores', averageCost: 38000, margin: null, salePrice: null, minimumStock: 3, warrantyDays: 180, stockTotal: 9, stockByLocal: { 'demo-local-centro': 5, 'demo-local-unicentro': 4 }, status: 'active', hasMovements: false },
 ]
 
 export class ProductosServiceError extends Error {
@@ -87,6 +88,10 @@ function isProduct(value: unknown): value is ProductRecord {
     && typeof item.minimumStock === 'number'
     && typeof item.warrantyDays === 'number'
     && typeof item.stockTotal === 'number'
+    && (item.stockByLocal === undefined || (
+      Boolean(item.stockByLocal)
+      && Object.values(item.stockByLocal).every((stock) => typeof stock === 'number')
+    ))
     && (item.status === 'active' || item.status === 'inactive')
     && typeof item.hasMovements === 'boolean'
 }
@@ -102,7 +107,12 @@ function isHistory(value: unknown): value is PriceHistoryRecord {
 }
 
 function readProducts() {
-  return readJson(productsStorageKey, initialProducts, isProduct)
+  return readJson(productsStorageKey, initialProducts, isProduct).map((product) => {
+    const seededProduct = initialProducts.find((seed) => seed.id === product.id)
+    return product.stockByLocal || !seededProduct?.stockByLocal
+      ? product
+      : { ...product, stockByLocal: seededProduct.stockByLocal }
+  })
 }
 
 function readCategories() {
@@ -186,8 +196,15 @@ interface ApiProduct {
   stock_minimo?: number
   dias_garantia?: number
   stock_total?: number
+  stock_por_local?: Record<string, number>
   activo: boolean
   tiene_movimientos?: boolean
+}
+
+interface ApiProductCost {
+  costo_promedio: number
+  margen: number | null
+  precio_sugerido: number | null
 }
 
 function mapCategory(category: ApiCategory): ProductCategory {
@@ -199,7 +216,7 @@ function mapCategory(category: ApiCategory): ProductCategory {
   }
 }
 
-function mapProduct(product: ApiProduct): ProductRecord {
+function mapProduct(product: ApiProduct, localId?: string): ProductRecord {
   const category = typeof product.categoria === 'object'
     ? product.categoria
     : undefined
@@ -207,6 +224,11 @@ function mapProduct(product: ApiProduct): ProductRecord {
   const categoryName = typeof product.categoria === 'string'
     ? product.categoria
     : category?.nombre ?? ''
+  let stockByLocal = product.stock_por_local ? { ...product.stock_por_local } : undefined
+  if (localId && product.stock_total !== undefined) {
+    stockByLocal ??= {}
+    stockByLocal[localId] = product.stock_total
+  }
   return {
     id: String(product.id_producto),
     name: product.nombre,
@@ -217,24 +239,70 @@ function mapProduct(product: ApiProduct): ProductRecord {
     salePrice: product.precio_venta ?? null,
     minimumStock: product.stock_minimo ?? 0,
     warrantyDays: product.dias_garantia ?? 0,
-    stockTotal: product.stock_total ?? 0,
+    stockTotal: product.stock_total ?? Object.values(stockByLocal ?? {}).reduce((total, stock) => total + stock, 0),
+    stockByLocal,
     status: product.activo ? 'active' : 'inactive',
     hasMovements: product.tiene_movimientos ?? false,
   }
 }
 
-export async function listProducts(): Promise<ProductRecord[]> {
+export async function listProducts(localId = 'all'): Promise<ProductRecord[]> {
   if (isDemoAuthEnabled) {
     await waitForDemo()
     return readProducts()
   }
   try {
-    const { data } = await http.get<ApiProduct[]>('/productos')
+    const { data } = await http.get<ApiProduct[]>('/productos', {
+      params: localId !== 'all' ? { local: localId } : undefined,
+    })
     if (!Array.isArray(data)) throw new ProductosServiceError('La respuesta de productos no tiene un formato válido.', 500)
-    return data.map(mapProduct)
+    return data.map((product) => mapProduct(product, localId === 'all' ? undefined : localId))
   } catch (error) {
     if (error instanceof ProductosServiceError) throw error
     throw getApiError(error, 'No fue posible cargar los productos.')
+  }
+}
+
+export async function getProductCost(productId: string, localId: string): Promise<ProductCost> {
+  if (!productId || !localId || localId === 'all') {
+    throw new ProductosServiceError('Selecciona un local para consultar el costo.', 400)
+  }
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    const product = readProducts().find((item) => item.id === productId)
+    if (!product) throw new ProductosServiceError('No se encontró el producto.', 404)
+    if (product.averageCost <= 0) {
+      throw new ProductosServiceError('Sin costo registrado aún', 404)
+    }
+    return {
+      averageCost: product.averageCost,
+      margin: product.margin,
+      suggestedPrice: product.margin === null
+        ? null
+        : Math.round(product.averageCost * (1 + product.margin / 100) / 100) * 100,
+    }
+  }
+  try {
+    const { data } = await http.get<ApiProductCost>(
+      `/productos/${encodeURIComponent(productId)}/costo`,
+      { params: { local: localId } },
+    )
+    if (
+      !Number.isFinite(data?.costo_promedio)
+      || data.costo_promedio < 0
+      || (data.margen !== null && !Number.isFinite(data.margen))
+      || (data.precio_sugerido !== null && !Number.isFinite(data.precio_sugerido))
+    ) {
+      throw new ProductosServiceError('La respuesta del costo promedio no tiene un formato válido.', 500)
+    }
+    return {
+      averageCost: data.costo_promedio,
+      margin: data.margen,
+      suggestedPrice: data.precio_sugerido,
+    }
+  } catch (error) {
+    if (error instanceof ProductosServiceError) throw error
+    throw getApiError(error, 'No fue posible consultar el costo promedio.')
   }
 }
 
@@ -505,6 +573,7 @@ export async function createProduct(values: ProductFormValues): Promise<ProductR
       minimumStock: values.minimumStock,
       warrantyDays: values.warrantyDays,
       stockTotal: 0,
+      stockByLocal: { 'demo-local-centro': 0, 'demo-local-unicentro': 0 },
       status: 'active',
       hasMovements: false,
     }

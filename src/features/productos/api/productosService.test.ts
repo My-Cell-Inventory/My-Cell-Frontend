@@ -3,6 +3,7 @@ import {
   createCategory,
   createProduct,
   deleteCategory,
+  getProductCost,
   listCategories,
   listProducts,
   ProductosServiceError,
@@ -37,6 +38,46 @@ describe('productos service', () => {
     const [products, categories] = await Promise.all([listProducts(), listCategories()])
     expect(products.length).toBeGreaterThan(0)
     expect(categories.length).toBeGreaterThan(0)
+  })
+
+  it('loads the cost for a product and selected local', async () => {
+    await expect(getProductCost('demo-product-1', 'demo-local-centro')).resolves.toEqual({
+      averageCost: 4500,
+      margin: 167,
+      suggestedPrice: 12000,
+    })
+  })
+
+  it('keeps per-local stock and identifies the low-stock example from the prototype', async () => {
+    const products = await listProducts()
+    const first = products.find((product) => product.id === 'demo-product-1')
+    const lowStock = products.find((product) => product.id === 'demo-product-5')
+
+    expect(first?.stockByLocal?.['demo-local-unicentro']).toBe(18)
+    expect(lowStock?.stockByLocal?.['demo-local-unicentro']).toBe(3)
+    expect(lowStock?.minimumStock).toBe(5)
+  })
+
+  it('restores seeded per-local stock for products saved before local stock was added', async () => {
+    const products = await listProducts()
+    const legacyProducts = products.map((product) => {
+      const legacyProduct = { ...product }
+      delete legacyProduct.stockByLocal
+      return legacyProduct
+    })
+    localStorage.setItem('mycell_demo_products', JSON.stringify(legacyProducts))
+
+    const migratedProducts = await listProducts()
+    expect(migratedProducts.find((product) => product.id === 'demo-product-1')?.stockByLocal).toEqual({
+      'demo-local-centro': 24,
+      'demo-local-unicentro': 18,
+    })
+  })
+
+  it('returns not found when a product has no registered cost', async () => {
+    await expect(getProductCost('unknown-product', 'demo-local-centro')).rejects.toMatchObject({
+      status: 404,
+    })
   })
 
   it('creates, renames, and deletes an unused category', async () => {

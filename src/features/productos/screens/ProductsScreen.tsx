@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { useToast } from '../../../shared/ui/toast/useToast'
+import { useLocalSelection } from '../../../shared/hooks/useLocalSelection'
 import { recordDemoAuditEntry } from '../../users/api/usersService'
 import {
   createCategory,
@@ -29,6 +30,10 @@ function formatCurrency(value: number | null) {
   }).format(value)
 }
 
+function getProductStock(product: ProductRecord, localId: string) {
+  return localId === 'all' ? product.stockTotal : product.stockByLocal?.[localId]
+}
+
 function ProductsSkeleton({ loadingCategories = false }: { loadingCategories?: boolean }) {
   return (
     <div className="products-skeleton" role="status" aria-label={loadingCategories ? 'Cargando categorías' : 'Cargando productos'}>
@@ -46,7 +51,9 @@ function ProductsSkeleton({ loadingCategories = false }: { loadingCategories?: b
 export function ProductsScreen() {
   const { user: actor } = useAuth()
   const { showToast } = useToast()
-  const { products, categories, history, isLoading, error, reload } = useProductos()
+  const { locals, selectedLocalId } = useLocalSelection()
+  const selectedLocalName = locals.find((local) => local.id === selectedLocalId)?.name
+  const { products, categories, history, isLoading, error, reload } = useProductos(selectedLocalId)
   const [tab, setTab] = useState<CatalogTab>('catalog')
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
@@ -341,7 +348,7 @@ export function ProductsScreen() {
                       <th>Costo prom.</th>
                       <th>Margen</th>
                       <th>Precio venta</th>
-                      <th>Stock total</th>
+                      <th>{selectedLocalName ? `Stock · ${selectedLocalName}` : 'Stock total'}</th>
                       <th>Garantía</th>
                       <th>Estado</th>
                       {isOwner && <th aria-label="Acciones" />}
@@ -350,6 +357,10 @@ export function ProductsScreen() {
                   <tbody>
                     {visibleProducts.map((product) => {
                       const state = productState(product)
+                      const stock = getProductStock(product, selectedLocalId)
+                      const isLowStock = product.status === 'active'
+                        && stock !== undefined
+                        && stock < product.minimumStock
                       return (
                         <tr key={product.id} className={product.status === 'inactive' ? 'is-inactive-row' : ''}>
                           <td><strong>{product.name}</strong></td>
@@ -357,7 +368,15 @@ export function ProductsScreen() {
                           <td>{product.averageCost ? formatCurrency(product.averageCost) : '—'}</td>
                           <td>{product.margin === null ? '—' : `${product.margin} %`}</td>
                           <td className={product.salePrice === null ? 'is-pending-price' : ''}>{formatCurrency(product.salePrice)}</td>
-                          <td>{product.stockTotal}</td>
+                          <td>
+                            <span
+                              className={isLowStock ? 'product-stock-low' : undefined}
+                              title={isLowStock ? `Bajo mínimo (mínimo ${product.minimumStock})` : undefined}
+                            >
+                              {stock ?? '—'}
+                              {isLowStock && <span className="product-stock-low-indicator" aria-label="Stock bajo"> ↓</span>}
+                            </span>
+                          </td>
                           <td>{product.warrantyDays} días</td>
                           <td><span className={`product-status-badge ${state.className}`}>{state.label}</span></td>
                           {isOwner && (
@@ -380,6 +399,10 @@ export function ProductsScreen() {
               <div className="products-card-list">
                 {visibleProducts.map((product) => {
                   const state = productState(product)
+                  const stock = getProductStock(product, selectedLocalId)
+                  const isLowStock = product.status === 'active'
+                    && stock !== undefined
+                    && stock < product.minimumStock
                   return (
                     <article className="product-card" key={product.id}>
                       <div className="product-card-header">
@@ -391,7 +414,13 @@ export function ProductsScreen() {
                       </div>
                       <dl>
                         <div><dt>Precio</dt><dd className={product.salePrice === null ? 'is-pending-price' : ''}>{formatCurrency(product.salePrice)}</dd></div>
-                        <div><dt>Stock</dt><dd>{product.stockTotal}</dd></div>
+                        <div>
+                          <dt>{selectedLocalName ? `Stock · ${selectedLocalName}` : 'Stock total'}</dt>
+                          <dd className={isLowStock ? 'product-stock-low' : undefined}>
+                            {stock ?? '—'}
+                            {isLowStock && <span className="product-stock-low-indicator" aria-label={`Bajo mínimo: ${product.minimumStock}`}> ↓</span>}
+                          </dd>
+                        </div>
                         <div><dt>Margen</dt><dd>{product.margin === null ? '—' : `${product.margin} %`}</dd></div>
                         <div><dt>Garantía</dt><dd>{product.warrantyDays} días</dd></div>
                       </dl>
@@ -622,6 +651,8 @@ export function ProductsScreen() {
           categories={categories.filter((category) => (
             category.status === 'active' || category.id === selectedProduct?.categoryId
           ))}
+          selectedLocalId={selectedLocalId}
+          selectedLocalName={selectedLocalName}
           isSaving={isSaving}
           serverError={saveError?.message}
           serverErrors={saveError?.fields}

@@ -1,5 +1,7 @@
 import { ThemeToggleButton } from '../components/ThemeToggleButton'
 import { useColombiaDateTime } from '../hooks/useColombiaDateTime'
+import { useAuth } from '../hooks/useAuth'
+import { useLocalSelection } from '../hooks/useLocalSelection'
 
 interface HeaderProps {
   pageTitle: string
@@ -51,6 +53,16 @@ export function Header({
   isMenuOpen,
 }: HeaderProps) {
   const { date, time, iso } = useColombiaDateTime()
+  const { user } = useAuth()
+  const {
+    locals,
+    selectedLocalId,
+    setSelectedLocalId,
+    isLoadingLocals,
+    localsError,
+    reloadLocals,
+  } = useLocalSelection()
+  const isOwner = user?.role === 'DUEÑO_PRINCIPAL' || user?.role === 'DUEÑO_SECUNDARIO'
 
   return (
     <header className="dashboard-header">
@@ -75,6 +87,34 @@ export function Header({
         </div>
       </div>
       <div className="header-tools">
+        {isOwner && (
+          <label className="header-local-selector">
+            <span aria-hidden="true">⌖</span>
+            <span className="sr-only">Local</span>
+            <select
+              value={selectedLocalId}
+              onChange={(event) => setSelectedLocalId(event.target.value)}
+              disabled={isLoadingLocals || Boolean(localsError)}
+              aria-label="Local"
+            >
+              <option value="all">Todos los locales</option>
+              {locals.map((local) => (
+                <option key={local.id} value={local.id}>{local.name}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        {isOwner && localsError && (
+          <button
+            className="header-local-retry"
+            type="button"
+            onClick={() => void reloadLocals()}
+            aria-label="Reintentar carga de locales"
+            title={localsError}
+          >
+            Reintentar locales
+          </button>
+        )}
         <div className="header-colombia-time">
           <span aria-hidden="true">◷</span>
           <span>Hora de Colombia</span>

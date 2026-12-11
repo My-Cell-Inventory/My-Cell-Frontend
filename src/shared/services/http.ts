@@ -26,6 +26,11 @@ function isProductOrCategoryRequest(url?: string) {
     || path.includes('/categorias/')
 }
 
+function isProductCostRequest(url?: string) {
+  const path = url?.split('?')[0].replace(/\/+$/, '') ?? ''
+  return /(?:^|\/)productos\/[^/]+\/costo$/.test(path)
+}
+
 function isUserManagementRequest(url?: string) {
   const path = url?.split('?')[0].replace(/\/+$/, '') ?? ''
   return path === 'usuarios'
@@ -54,13 +59,14 @@ http.interceptors.response.use(
       const status = error.response?.status
       if (status === 401 && !isLoginRequest(error.config?.url)) {
         window.dispatchEvent(new CustomEvent('mycell:session-expired'))
-      } else if (status === 403) {
+      } else if (status === 403 && !isProductCostRequest(error.config?.url)) {
         dispatchApiToast('No tienes permiso para esta acción')
-      } else if (status && status >= 500) {
+      } else if (status && status >= 500 && !isProductCostRequest(error.config?.url)) {
         dispatchApiToast('Ocurrió un error, intenta de nuevo')
       } else if (
         status && status >= 400
         && !isLoginRequest(error.config?.url)
+        && !isProductCostRequest(error.config?.url)
         && !(
           isUserManagementRequest(error.config?.url)
           && (status === 400 || status === 409)
@@ -75,7 +81,11 @@ http.interceptors.response.use(
         )
       ) {
         dispatchApiToast('No se pudo completar la solicitud. Revisa los datos e intenta de nuevo.')
-      } else if (!error.response && !isLoginRequest(error.config?.url)) {
+      } else if (
+        !error.response
+        && !isLoginRequest(error.config?.url)
+        && !isProductCostRequest(error.config?.url)
+      ) {
         dispatchApiToast('No fue posible conectar. Intenta de nuevo.')
       }
     }

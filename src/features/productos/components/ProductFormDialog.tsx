@@ -1,9 +1,13 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
+import { PriceSection } from './PriceSection'
+import { useProductCost } from '../hooks/useProductCost'
 import type { ProductCategory, ProductFormValues, ProductRecord } from '../types'
 
 interface ProductFormDialogProps {
   product?: ProductRecord
   categories: ProductCategory[]
+  selectedLocalId: string
+  selectedLocalName?: string
   isSaving: boolean
   serverError?: string
   serverErrors?: Partial<Record<'name' | 'categoryId' | 'margin' | 'salePrice' | 'minimumStock' | 'warrantyDays', string>>
@@ -15,6 +19,8 @@ interface ProductFormDialogProps {
 export function ProductFormDialog({
   product,
   categories,
+  selectedLocalId,
+  selectedLocalName,
   isSaving,
   serverError,
   serverErrors = {},
@@ -32,11 +38,9 @@ export function ProductFormDialog({
   })
   const [error, setError] = useState('')
   const [invalidFields, setInvalidFields] = useState<Array<'name' | 'categoryId' | 'margin' | 'salePrice' | 'minimumStock' | 'warrantyDays'>>([])
-
-  const suggestedPrice = useMemo(() => {
-    if (!product?.averageCost || values.margin === null) return null
-    return Math.round(product.averageCost * (1 + values.margin / 100) / 100) * 100
-  }, [product?.averageCost, values.margin])
+  const [hasEditedMargin, setHasEditedMargin] = useState(false)
+  const productCost = useProductCost(product?.id, selectedLocalId)
+  const margin = values.margin ?? (!hasEditedMargin ? productCost.data?.margin ?? null : null)
 
   const updateNumber = (
     field: 'margin' | 'salePrice' | 'minimumStock' | 'warrantyDays',
@@ -49,6 +53,7 @@ export function ProductFormDialog({
     }))
     setError('')
     setInvalidFields((current) => current.filter((item) => item !== field))
+    if (field === 'margin') setHasEditedMargin(true)
     onClearServerError(field)
   }
 
@@ -59,7 +64,7 @@ export function ProductFormDialog({
     if (values.minimumStock === null || values.minimumStock < 0) invalid.push('minimumStock')
     if (values.warrantyDays === null || values.warrantyDays < 0) invalid.push('warrantyDays')
     if (values.salePrice !== null && values.salePrice <= 0) invalid.push('salePrice')
-    if (values.margin !== null && values.margin < 0) invalid.push('margin')
+    if (margin !== null && margin < 0) invalid.push('margin')
     if (invalid.length) {
       setInvalidFields(invalid)
       setError('Revisa los campos marcados antes de guardar.')
@@ -69,6 +74,7 @@ export function ProductFormDialog({
     setInvalidFields([])
     onSubmit({
       ...values,
+      margin,
       minimumStock: values.minimumStock ?? 0,
       warrantyDays: values.warrantyDays ?? 0,
     })
@@ -141,58 +147,6 @@ export function ProductFormDialog({
             </label>
 
             <label className="users-form-field">
-              <span>Costo promedio</span>
-              <input value={product?.averageCost ? new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(product.averageCost) : 'Se define con la primera carga'} disabled />
-              <small className="users-field-help">Se calcula con las entradas de mercancía.</small>
-            </label>
-
-            <label className="users-form-field">
-              <span>Margen %</span>
-              <input
-                type="number"
-                inputMode="decimal"
-                min="0"
-                value={values.margin ?? ''}
-                aria-invalid={fieldInvalid('margin')}
-                onChange={(event) => updateNumber('margin', event.target.value)}
-                placeholder="Ej. 120"
-                disabled={isSaving}
-              />
-              {serverErrors.margin && <small className="users-field-error">{serverErrors.margin}</small>}
-            </label>
-
-            <label className="users-form-field">
-              <span>Precio final de venta</span>
-              <input
-                type="number"
-                inputMode="numeric"
-                min="1"
-                value={values.salePrice ?? ''}
-                aria-invalid={fieldInvalid('salePrice')}
-                onChange={(event) => updateNumber('salePrice', event.target.value)}
-                placeholder="Vacío = pendiente"
-                disabled={isSaving}
-              />
-              {suggestedPrice !== null && (
-                <small className="users-field-help">
-                  Precio sugerido: <strong>${suggestedPrice.toLocaleString('es-CO')}</strong>
-                  <button
-                    type="button"
-                    className="product-use-suggested"
-                    onClick={() => {
-                      setValues((current) => ({ ...current, salePrice: suggestedPrice }))
-                      onClearServerError('salePrice')
-                    }}
-                    disabled={isSaving}
-                  >
-                    Usar
-                  </button>
-                </small>
-              )}
-              {serverErrors.salePrice && <small className="users-field-error">{serverErrors.salePrice}</small>}
-            </label>
-
-            <label className="users-form-field">
               <span>Stock mínimo</span>
               <input
                 type="number"
@@ -220,6 +174,26 @@ export function ProductFormDialog({
               {serverErrors.warrantyDays && <small className="users-field-error">{serverErrors.warrantyDays}</small>}
             </label>
           </div>
+
+          <PriceSection
+            product={product}
+            localId={selectedLocalId}
+            localName={selectedLocalName}
+            cost={productCost}
+            margin={margin}
+            salePrice={values.salePrice}
+            isSaving={isSaving}
+            marginError={serverErrors.margin ?? (invalidFields.includes('margin') ? 'Ingresa un margen válido.' : undefined)}
+            salePriceError={serverErrors.salePrice ?? (invalidFields.includes('salePrice') ? 'Ingresa un precio mayor a cero.' : undefined)}
+            onMarginChange={(value) => updateNumber('margin', value)}
+            onSalePriceChange={(value) => updateNumber('salePrice', value)}
+            onUseSuggested={(salePrice) => {
+              setValues((current) => ({ ...current, salePrice }))
+              setError('')
+              setInvalidFields((current) => current.filter((field) => field !== 'salePrice'))
+              onClearServerError('salePrice')
+            }}
+          />
 
           <p className="product-pending-note">
             Sin precio, el producto quedará <strong>pendiente de completar</strong>: no se vende ni aparece en el catálogo del Encargado.
