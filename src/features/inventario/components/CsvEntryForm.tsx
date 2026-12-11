@@ -2,7 +2,8 @@ import { useRef, useState, type DragEvent, type FormEvent } from 'react'
 import { useToast } from '../../../shared/ui/toast/useToast'
 import type { LocalRecord } from '../../locales/types'
 import type { ProductCategory, ProductRecord } from '../../productos/types'
-import { InventarioServiceError, normalizeSupplierName } from '../api/inventarioService'
+import { InventarioServiceError, normalizeSupplierName, type CsvUploadPreview } from '../api/inventarioService'
+import { useCsvUpload } from '../hooks/useCsvUpload'
 import type { SupplierRecord } from '../types'
 import { DownloadTemplateButton } from './DownloadTemplateButton'
 import { parseInventoryLoadCsv, type CsvLoadDraft } from '../utils/inventoryCsv'
@@ -35,6 +36,13 @@ function formatCurrency(value: number) {
   }).format(value)
 }
 
+function formatFileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`
+  return bytes < 1024 * 1024
+    ? `${(bytes / 1024).toFixed(1)} KB`
+    : `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
 function formatDate(value: string) {
   const date = new Date(`${value}T00:00:00`)
   return Number.isNaN(date.getTime())
@@ -63,6 +71,7 @@ export function CsvEntryForm({
   onSelectManual,
 }: CsvEntryFormProps) {
   const { showToast } = useToast()
+  const { upload, isUploading, progress } = useCsvUpload()
   const fileInput = useRef<HTMLInputElement>(null)
   const [localId, setLocalId] = useState(() => (
     locals.some((local) => local.id === selectedLocalId)
@@ -73,8 +82,11 @@ export function CsvEntryForm({
   const [documentNumber, setDocumentNumber] = useState('')
   const [documentDate, setDocumentDate] = useState(getToday)
   const [fileName, setFileName] = useState('')
+  const [selectedFile, setSelectedFile] = useState<File>()
   const [draft, setDraft] = useState<CsvLoadDraft>()
   const [fileErrors, setFileErrors] = useState<string[]>([])
+  const [apiErrors, setApiErrors] = useState<string[]>([])
+  const [apiPreview, setApiPreview] = useState<CsvUploadPreview>()
   const [formError, setFormError] = useState('')
   const [isReading, setIsReading] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
@@ -96,14 +108,21 @@ export function CsvEntryForm({
     ))
     : undefined
   const selectedLocal = locals.find((local) => local.id === localId)
-  const existingProductCount = draft?.lines.filter((line) => line.productId).length ?? 0
-  const pendingProductCount = (draft?.lines.length ?? 0) - existingProductCount
+  const existingProductCount = apiPreview?.existingProductCount
+    ?? draft?.lines.filter((line) => line.productId).length
+    ?? 0
+  const pendingProductCount = apiPreview?.newProductCount
+    ?? ((draft?.lines.length ?? 0) - existingProductCount)
+  const fileTotal = apiPreview?.total ?? draft?.totalCost ?? 0
 
   const readFile = async (file?: File) => {
     if (!file) return
     setFileName(file.name)
+    setSelectedFile(file)
     setDraft(undefined)
     setFileErrors([])
+    setApiErrors([])
+    setApiPreview(undefined)
     setFormError('')
     setIsPreviewing(false)
 
@@ -112,7 +131,7 @@ export function CsvEntryForm({
       return
     }
     if (file.size > 5 * 1024 * 1024) {
-      setFileErrors(['El archivo supera el límite de 5 MB.'])
+      setFileErrors(['El archivo excede el tamaño permitido (máximo 5 MB).'])
       return
     }
 
@@ -139,13 +158,41 @@ export function CsvEntryForm({
     void readFile(event.dataTransfer.files[0])
   }
 
-  const handlePreview = (event: FormEvent<HTMLFormElement>) => {
+  const uploadAndPreview = async () => {
+    if (!selectedFile || !selectedLocal || isUploading) return
+    setFormError('')
+    setApiErrors([])
+    try {
+      const result = await upload(selectedFile, selectedLocal.id)
+      setApiPreview(result)
+      if (result?.errors.length) {
+        setApiErrors(result.errors)
+        return
+      }
+      setIsPreviewing(true)
+    } catch (error) {
+      const serviceError = error instanceof InventarioServiceError
+        ? error
+        : new InventarioServiceError('No fue posible validar el archivo CSV. Intenta de nuevo.', 500)
+      if ([400, 413].includes(serviceError.status)) {
+        setApiErrors([serviceError.message])
+        return
+      }
+      showToast(serviceError.message, 'error', {
+        label: 'Reintentar',
+        onClick: () => void uploadAndPreview(),
+      })
+    }
+  }
+
+  const handlePreview = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setFormError('')
-    if (!draft || fileErrors.length) {
+    if (!selectedFile || !draft || fileErrors.length) {
       setFormError('Selecciona un archivo CSV válido antes de continuar.')
       return
     }
+    if (apiErrors.length) setApiErrors([])
     if (!selectedLocal) {
       setFormError('Selecciona el local de destino.')
       return
@@ -162,7 +209,7 @@ export function CsvEntryForm({
       setFormError('Ya existe una carga con este documento para el proveedor.')
       return
     }
-    setIsPreviewing(true)
+    await uploadAndPreview()
   }
 
   const submitEntry = async () => {
@@ -197,8 +244,11 @@ export function CsvEntryForm({
 
   const clearFile = () => {
     setFileName('')
+    setSelectedFile(undefined)
     setDraft(undefined)
     setFileErrors([])
+    setApiErrors([])
+    setApiPreview(undefined)
     setFormError('')
     setIsPreviewing(false)
     setSupplierName('')
@@ -206,6 +256,9 @@ export function CsvEntryForm({
     setDocumentDate(getToday())
     if (fileInput.current) fileInput.current.value = ''
   }
+
+  const displayedFileErrors = [...fileErrors, ...apiErrors]
+  const isBusy = isSubmitting || isReading || isUploading
 
   return (
     <div className="manual-entry-content">
@@ -233,7 +286,7 @@ export function CsvEntryForm({
           <div className="inventory-summary-grid inventory-csv-summary-grid" aria-label="Resumen del archivo CSV">
             <article className="inventory-summary-card is-success">
               <span>Filas válidas</span>
-              <strong>{draft.lines.length}</strong>
+              <strong>{apiPreview ? existingProductCount + pendingProductCount : draft.lines.length}</strong>
             </article>
             <article className="inventory-summary-card is-existing">
               <span>Productos existentes</span>
@@ -245,11 +298,11 @@ export function CsvEntryForm({
             </article>
             <article className="inventory-summary-card is-error">
               <span>Filas con error</span>
-              <strong>0</strong>
+              <strong>{apiPreview?.errors.length ?? 0}</strong>
             </article>
             <article className="inventory-summary-card is-total">
               <span>Total del documento</span>
-              <strong>{formatCurrency(draft.totalCost)}</strong>
+              <strong>{formatCurrency(fileTotal)}</strong>
             </article>
           </div>
           <div className="inventory-table-wrap">
@@ -274,7 +327,7 @@ export function CsvEntryForm({
                 ))}
               </tbody>
               <tfoot>
-                <tr><th colSpan={5}>Total del documento</th><th>{formatCurrency(draft.totalCost)}</th></tr>
+                <tr><th colSpan={5}>Total del documento</th><th>{formatCurrency(fileTotal)}</th></tr>
               </tfoot>
             </table>
           </div>
@@ -293,7 +346,7 @@ export function CsvEntryForm({
                 </dl>
               </article>
             ))}
-            <p>Total del documento: <strong>{formatCurrency(draft.totalCost)}</strong></p>
+            <p>Total del documento: <strong>{formatCurrency(fileTotal)}</strong></p>
           </div>
           <footer className="manual-entry-actions">
             <button className="button-secondary" type="button" onClick={() => setIsPreviewing(false)} disabled={isSubmitting}>
@@ -307,7 +360,7 @@ export function CsvEntryForm({
           </footer>
         </section>
       ) : (
-        <form className="manual-entry-form inventory-csv-form" onSubmit={handlePreview} noValidate>
+        <form className="manual-entry-form inventory-csv-form" onSubmit={(event) => void handlePreview(event)} noValidate>
           <section className="inventory-panel">
             <header className="inventory-panel-heading">
               <div>
@@ -331,7 +384,7 @@ export function CsvEntryForm({
                   }}
                   placeholder="Nombre del proveedor"
                   maxLength={120}
-                  disabled={isSubmitting}
+                  disabled={isBusy}
                 />
                 <datalist id="inventory-csv-suppliers">
                   {suppliers.map((supplier) => <option key={supplier.id} value={supplier.name} />)}
@@ -369,8 +422,12 @@ export function CsvEntryForm({
                 <span>Local de destino</span>
                 <select
                   value={localId}
-                  onChange={(event) => setLocalId(event.target.value)}
-                  disabled={isSubmitting || locals.length === 0}
+                  onChange={(event) => {
+                    setLocalId(event.target.value)
+                    setApiErrors([])
+                    setApiPreview(undefined)
+                  }}
+                  disabled={isBusy || locals.length === 0}
                 >
                   <option value="">Selecciona un local</option>
                   {locals.map((local) => (
@@ -399,7 +456,7 @@ export function CsvEntryForm({
                   accept=".csv,text/csv"
                   aria-label="Seleccionar archivo CSV de cargas"
                   onChange={(event) => void readFile(event.target.files?.[0])}
-                  disabled={isSubmitting || isReading}
+                  disabled={isBusy}
                 />
                 <span className="inventory-csv-upload-icon" aria-hidden="true">⇧</span>
                 {isReading ? (
@@ -407,16 +464,22 @@ export function CsvEntryForm({
                 ) : (
                   <>
                     <strong>{fileName || 'Selecciona un archivo CSV'}</strong>
-                    <p>o arrástralo aquí</p>
+                    <p>{selectedFile ? `Archivo listo · ${formatFileSize(selectedFile.size)}` : 'o arrástralo aquí'}</p>
                     <button
                       className="button-secondary"
                       type="button"
                       onClick={() => fileInput.current?.click()}
-                      disabled={isSubmitting}
+                      disabled={isBusy}
                     >
                       Elegir archivo CSV
                     </button>
                   </>
+                )}
+                {isUploading && (
+                  <div className="inventory-csv-upload-progress">
+                    <progress value={progress ?? undefined} max={100} aria-label="Progreso de carga CSV" />
+                    <small>{progress === null ? 'Enviando y validando archivo…' : `${progress}% · Validando archivo…`}</small>
+                  </div>
                 )}
                 <small>Columnas: proveedor, numero_documento, fecha_documento, descripcion, cantidad, costo_unitario y categoria (opcional)</small>
               </div>
@@ -447,10 +510,10 @@ export function CsvEntryForm({
             </div>
           </section>
 
-          {fileErrors.length > 0 && (
+          {displayedFileErrors.length > 0 && (
             <div className="inventory-csv-errors" role="alert">
               <strong>El archivo tiene errores:</strong>
-              <ul>{fileErrors.map((error, index) => <li key={`${error}-${index}`}>{error}</li>)}</ul>
+              <ul>{displayedFileErrors.map((error, index) => <li key={`${error}-${index}`}>{error}</li>)}</ul>
             </div>
           )}
           {duplicateLoad && (
@@ -459,15 +522,17 @@ export function CsvEntryForm({
           {formError && <p className="form-error" role="alert">{formError}</p>}
 
           <footer className="manual-entry-actions">
-            <button className="button-secondary" type="button" onClick={clearFile} disabled={isSubmitting}>
+            <button className="button-secondary" type="button" onClick={clearFile} disabled={isBusy}>
               Limpiar
             </button>
             <button
               className="button-primary"
               type="submit"
-              disabled={isSubmitting || isReading || !draft || fileErrors.length > 0 || !selectedLocal || Boolean(duplicateLoad)}
+              disabled={isBusy || !draft || displayedFileErrors.length > 0 || !selectedLocal || Boolean(duplicateLoad)}
             >
-              Validar y ver vista previa
+              {isUploading
+                ? <><span className="spinner" aria-hidden="true" /> Validando archivo…</>
+                : 'Validar y ver vista previa'}
             </button>
           </footer>
         </form>

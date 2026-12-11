@@ -29,6 +29,7 @@ import {
   listManualLoads,
   listSuppliers,
   registerManualEntry,
+  uploadCsvPreview,
 } from './inventarioService'
 
 const manualEntry = {
@@ -94,6 +95,68 @@ describe('manual inventory entry API', () => {
       status: 500,
       message: 'No se pudo descargar la plantilla',
     })
+  })
+
+  it('uploads the CSV and destination local to the preview endpoint', async () => {
+    const file = new File(['descripcion,cantidad'], 'carga.csv', { type: 'text/csv' })
+    const onProgress = vi.fn()
+    request.post.mockResolvedValueOnce({
+      data: {
+        productos_nuevos: [{ nombre: 'Producto nuevo' }],
+        productos_existentes: [{ nombre: 'Funda iPhone' }],
+        errores: [],
+        total: 225000,
+      },
+    })
+
+    await expect(uploadCsvPreview(file, 'local-2', onProgress)).resolves.toEqual({
+      newProductCount: 1,
+      existingProductCount: 1,
+      errors: [],
+      total: 225000,
+    })
+
+    expect(request.post).toHaveBeenCalledWith(
+      '/cargas/preview',
+      expect.any(FormData),
+      expect.objectContaining({
+        headers: { 'Content-Type': 'multipart/form-data' },
+        mycellSkipGlobalErrorToast: true,
+        onUploadProgress: expect.any(Function),
+      }),
+    )
+    const formData = request.post.mock.calls[0]?.[1] as FormData
+    expect(formData.get('file')).toMatchObject({
+      name: file.name,
+      size: file.size,
+      type: file.type,
+    })
+    expect(formData.get('id_local')).toBe('local-2')
+  })
+
+  it.each([
+    [400, 'El archivo no tiene el formato esperado'],
+    [413, 'El archivo excede el tamaño permitido'],
+    [500, 'No fue posible validar el archivo CSV. Intenta de nuevo.'],
+  ])('maps CSV preview HTTP %i to the expected error', async (status, message) => {
+    request.post.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status },
+    })
+
+    await expect(
+      uploadCsvPreview(new File(['data'], 'carga.csv'), 'local-2'),
+    ).rejects.toMatchObject<Partial<InventarioServiceError>>({ status, message })
+  })
+
+  it('rejects CSV uploads without a destination local', async () => {
+    await expect(
+      uploadCsvPreview(new File(['data'], 'carga.csv'), ''),
+    ).rejects.toMatchObject({
+      status: 400,
+      message: 'Selecciona el local de destino.',
+    })
+    expect(request.post).not.toHaveBeenCalled()
   })
 
   it('sends the documented carga body and maps the created record', async () => {
