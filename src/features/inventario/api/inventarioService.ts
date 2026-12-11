@@ -6,6 +6,7 @@ import {
   createProduct,
   listProducts,
   ProductosServiceError,
+  reverseDemoStockEntry,
 } from '../../productos/api/productosService'
 import type {
   InitialInventoryRecord,
@@ -77,6 +78,8 @@ interface ApiLoad {
   total?: number
   total_costo?: number
   estado?: string
+  motivo_anulacion?: string
+  motivo?: string
 }
 
 export class InventarioServiceError extends Error {
@@ -393,7 +396,14 @@ function mapLoad(value: unknown): ManualLoadRecord {
     lines,
     totalCost,
     createdAt: load.fecha_registro ?? load.fecha_documento,
-    status: status === 'anulada' || status === 'cancelled' ? 'cancelled' : 'active',
+    status: status === 'anulada' || status === 'cancelada' || status === 'cancelled'
+      ? 'cancelled'
+      : 'active',
+    cancellationReason: typeof load.motivo_anulacion === 'string'
+      ? load.motivo_anulacion
+      : typeof load.motivo === 'string'
+        ? load.motivo
+        : undefined,
   }
 }
 
@@ -583,6 +593,73 @@ export async function uploadCsvPreview(
         : status >= 500
           ? 'No fue posible validar el archivo CSV. Intenta de nuevo.'
           : 'No fue posible validar el archivo CSV.'
+    throw new InventarioServiceError(message, status)
+  }
+}
+
+export async function cancelManualLoad(
+  load: ManualLoadRecord,
+  reason: string,
+): Promise<ManualLoadRecord> {
+  const normalizedReason = reason.trim()
+  if (!normalizedReason) {
+    throw new InventarioServiceError('Escribe el motivo de anulación.', 400)
+  }
+  if (!load.id) {
+    throw new InventarioServiceError('No se encontró la carga que quieres anular.', 400)
+  }
+  if (load.status === 'cancelled') {
+    throw new InventarioServiceError('La carga ya está anulada.', 409)
+  }
+
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    const loads = readDemoLoads()
+    const storedLoad = loads.find((item) => item.id === load.id)
+    if (!storedLoad) {
+      throw new InventarioServiceError('No se encontró la carga que quieres anular.', 404)
+    }
+    if (storedLoad.status === 'cancelled') {
+      throw new InventarioServiceError('La carga ya está anulada.', 409)
+    }
+    reverseDemoStockEntry(load.localId, load.lines)
+    const cancelledLoad: ManualLoadRecord = {
+      ...storedLoad,
+      status: 'cancelled',
+      cancellationReason: normalizedReason,
+    }
+    localStorage.setItem(loadsStorageKey, JSON.stringify(
+      loads.map((item) => item.id === load.id ? cancelledLoad : item),
+    ))
+    return cancelledLoad
+  }
+
+  try {
+    await http.patch(
+      `/cargas/${encodeURIComponent(load.id)}/anular`,
+      { motivo: normalizedReason },
+      { mycellSkipGlobalErrorToast: true },
+    )
+    return {
+      ...load,
+      status: 'cancelled',
+      cancellationReason: normalizedReason,
+    }
+  } catch (error) {
+    const status = axios.isAxiosError(error) ? error.response?.status ?? 500 : 500
+    const data = axios.isAxiosError(error)
+      ? error.response?.data as { message?: unknown; detail?: unknown } | undefined
+      : undefined
+    const responseMessage = typeof data?.message === 'string'
+      ? data.message
+      : typeof data?.detail === 'string'
+        ? data.detail
+        : undefined
+    const message = status === 400
+      ? 'No se puede anular: algún producto quedaría con stock negativo'
+      : status === 409
+        ? responseMessage || 'La carga ya no está activa y no se puede anular.'
+        : responseMessage || 'No fue posible anular la carga. Intenta de nuevo.'
     throw new InventarioServiceError(message, status)
   }
 }

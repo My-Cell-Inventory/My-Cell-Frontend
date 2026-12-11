@@ -7,11 +7,13 @@ import { useProductos } from '../../productos/hooks/useProductos'
 import type { ProductRecord } from '../../productos/types'
 import { recordDemoAuditEntry } from '../../users/api/usersService'
 import { CsvEntryForm } from '../components/CsvEntryForm'
+import { AnularCargaModal } from '../components/AnularCargaModal'
 import { InitialInventoryForm } from '../components/InitialInventoryForm'
 import { ManualEntryForm } from '../components/ManualEntryForm'
 import { KardexModal } from '../components/KardexModal'
 import { useInventoryCategories } from '../hooks/useInventoryCategories'
 import { useInitialInventory } from '../hooks/useInitialInventory'
+import { useAnularCarga } from '../hooks/useAnularCarga'
 import { useInventory } from '../hooks/useInventory'
 import { useManualEntry } from '../hooks/useManualEntry'
 import { useProveedores } from '../hooks/useProveedores'
@@ -87,11 +89,13 @@ export function ManualEntryScreen() {
   const {
     loads,
     register,
+    updateLoad,
     isSubmitting,
     isLoadingLoads,
     loadsError,
     reloadLoads,
   } = useManualEntry()
+  const { anular: anularCarga, isSubmitting: isCancellingLoad } = useAnularCarga()
   const { register: registerInitial, isSubmitting: isSubmittingInitial } = useInitialInventory()
   const [tab, setTab] = useState<InventoryTab>(() => (
     searchParams.get('tab') === 'register' ? 'register' : 'inventory'
@@ -99,6 +103,7 @@ export function ManualEntryScreen() {
   const [entryMode, setEntryMode] = useState<EntryMode>('manual')
   const [inventorySearch, setInventorySearch] = useState('')
   const [selectedLoad, setSelectedLoad] = useState<ManualLoadRecord>()
+  const [selectedCancelLoad, setSelectedCancelLoad] = useState<ManualLoadRecord>()
   const [selectedKardexProduct, setSelectedKardexProduct] = useState<ProductRecord>()
   const {
     inventory,
@@ -182,6 +187,27 @@ export function ManualEntryScreen() {
 
   const submitEntry = (request: ManualEntryRequest) => register(request)
   const submitInitialInventory = (request: Parameters<typeof registerInitial>[0]) => registerInitial(request)
+
+  const handleCancelLoad = async (load: ManualLoadRecord, reason: string) => {
+    try {
+      const cancelledLoad = await anularCarga(load, reason)
+      updateLoad(cancelledLoad)
+      showToast('Carga anulada', 'success')
+      setSelectedCancelLoad(undefined)
+      void reloadProducts()
+      void reloadInventory()
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : 'No fue posible anular la carga. Intenta de nuevo.',
+        'error',
+      )
+    }
+  }
+
+  const openCancelLoad = (load: ManualLoadRecord) => {
+    setSelectedLoad(undefined)
+    setSelectedCancelLoad(load)
+  }
 
   const handleRegistered = async (load: ManualLoadRecord) => {
     showToast('Carga registrada exitosamente', 'success')
@@ -463,7 +489,7 @@ export function ManualEntryScreen() {
           <div className="inventory-table-wrap">
             <table className="inventory-table">
               <thead>
-                <tr><th>Registro</th><th>Proveedor</th><th>Documento</th><th>Fecha del doc.</th><th>Local</th><th>Líneas</th><th>Total</th><th>Estado</th><th>Detalle</th></tr>
+                <tr><th>Registro</th><th>Proveedor</th><th>Documento</th><th>Fecha del doc.</th><th>Local</th><th>Líneas</th><th>Total</th><th>Estado</th><th>Acciones</th></tr>
               </thead>
               <tbody>
                 {visibleLoads.map((load) => (
@@ -477,9 +503,16 @@ export function ManualEntryScreen() {
                     <td>{formatCurrency(load.totalCost)}</td>
                     <td>{load.status === 'cancelled' ? 'Anulada' : 'Activa'}</td>
                     <td>
-                      <button className="button-secondary inventory-detail-button" type="button" onClick={() => setSelectedLoad(load)}>
-                        Ver detalle
-                      </button>
+                      <div className="inventory-load-actions">
+                        <button className="button-secondary inventory-detail-button" type="button" onClick={() => setSelectedLoad(load)}>
+                          Ver detalle
+                        </button>
+                        {load.status !== 'cancelled' && (
+                          <button className="button-danger inventory-cancel-button" type="button" onClick={() => openCancelLoad(load)}>
+                            Anular
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -496,10 +529,18 @@ export function ManualEntryScreen() {
                   <div><dt>Local</dt><dd>{load.localName}</dd></div>
                   <div><dt>Líneas</dt><dd>{load.lines.length}</dd></div>
                   <div><dt>Estado</dt><dd>{load.status === 'cancelled' ? 'Anulada' : 'Activa'}</dd></div>
+                  {load.cancellationReason && (
+                    <div><dt>Motivo de anulación</dt><dd>{load.cancellationReason}</dd></div>
+                  )}
                 </dl>
                 <button className="button-secondary inventory-detail-button" type="button" onClick={() => setSelectedLoad(load)}>
                   Ver detalle
                 </button>
+                {load.status !== 'cancelled' && (
+                  <button className="button-danger inventory-cancel-button" type="button" onClick={() => openCancelLoad(load)}>
+                    Anular carga
+                  </button>
+                )}
               </article>
             ))}
           </div>
@@ -606,6 +647,9 @@ export function ManualEntryScreen() {
                 <div><span>Fecha de registro</span><strong>{formatDate(selectedLoad.createdAt)}</strong></div>
                 <div><span>Local</span><strong>{selectedLoad.localName}</strong></div>
                 <div><span>Estado</span><strong>{selectedLoad.status === 'cancelled' ? 'Anulada' : 'Activa'}</strong></div>
+                {selectedLoad.cancellationReason && (
+                  <div><span>Motivo de anulación</span><strong>{selectedLoad.cancellationReason}</strong></div>
+                )}
               </div>
               <div className="inventory-table-wrap">
                 <table className="inventory-table">
@@ -638,6 +682,11 @@ export function ManualEntryScreen() {
               </div>
               <footer className="users-dialog-actions">
                 <strong>Total: {formatCurrency(selectedLoad.totalCost)}</strong>
+                {selectedLoad.status !== 'cancelled' && (
+                  <button className="button-danger" type="button" onClick={() => openCancelLoad(selectedLoad)}>
+                    Anular carga
+                  </button>
+                )}
                 <button className="button-primary" type="button" onClick={() => setSelectedLoad(undefined)}>Cerrar</button>
               </footer>
             </section>
@@ -647,6 +696,14 @@ export function ManualEntryScreen() {
         <KardexModal
           product={selectedKardexProduct}
           onClose={() => setSelectedKardexProduct(undefined)}
+        />
+      )}
+      {selectedCancelLoad && (
+        <AnularCargaModal
+          load={selectedCancelLoad}
+          isSubmitting={isCancellingLoad}
+          onClose={() => setSelectedCancelLoad(undefined)}
+          onConfirm={(load, reason) => void handleCancelLoad(load, reason)}
         />
       )}
     </section>

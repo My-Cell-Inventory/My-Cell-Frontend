@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const request = vi.hoisted(() => ({
   get: vi.fn(),
+  patch: vi.fn(),
   post: vi.fn(),
 }))
 
@@ -9,6 +10,7 @@ const productService = vi.hoisted(() => ({
   applyDemoStockEntry: vi.fn(),
   createProduct: vi.fn(),
   listProducts: vi.fn(),
+  reverseDemoStockEntry: vi.fn(),
 }))
 
 vi.mock('../../../shared/services/http', () => ({
@@ -25,6 +27,7 @@ vi.mock('../../productos/api/productosService', () => ({
 
 import {
   confirmCsvLoad,
+  cancelManualLoad,
   InventarioServiceError,
   downloadLoadTemplate,
   listInventory,
@@ -56,10 +59,12 @@ const manualEntry = {
 describe('manual inventory entry API', () => {
   beforeEach(() => {
     request.get.mockReset()
+    request.patch.mockReset()
     request.post.mockReset()
     productService.applyDemoStockEntry.mockReset()
     productService.createProduct.mockReset()
     productService.listProducts.mockReset()
+    productService.reverseDemoStockEntry.mockReset()
   })
 
   it('loads active suppliers using their API ids', async () => {
@@ -144,6 +149,60 @@ describe('manual inventory entry API', () => {
 
     request.get.mockResolvedValueOnce({ data: [{ tipo: 'Entrada' }] })
     await expect(listProductKardex('product-4')).rejects.toMatchObject({ status: 500 })
+  })
+
+  it('cancels a carga with its required reason', async () => {
+    request.patch.mockResolvedValueOnce({ data: { ok: true } })
+
+    await expect(cancelManualLoad({
+      ...manualEntry,
+      id: 'load-12',
+      totalCost: 13500,
+      createdAt: '2026-12-11',
+    }, '  Error de registro  ')).resolves.toMatchObject({
+      id: 'load-12',
+      status: 'cancelled',
+      cancellationReason: 'Error de registro',
+    })
+    expect(request.patch).toHaveBeenCalledWith(
+      '/cargas/load-12/anular',
+      { motivo: 'Error de registro' },
+      { mycellSkipGlobalErrorToast: true },
+    )
+  })
+
+  it('requires a reason before sending a carga cancellation', async () => {
+    await expect(cancelManualLoad({
+      ...manualEntry,
+      id: 'load-12',
+      totalCost: 13500,
+      createdAt: '2026-12-11',
+    }, '  ')).rejects.toMatchObject({
+      status: 400,
+      message: 'Escribe el motivo de anulación.',
+    })
+    expect(request.patch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [400, 'No se puede anular: algún producto quedaría con stock negativo'],
+    [409, 'La carga ya no está activa'],
+    [500, 'No fue posible anular la carga. Intenta de nuevo.'],
+  ])('maps cancellation HTTP %i to the expected error', async (status, message) => {
+    request.patch.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: {
+        status,
+        data: status === 409 ? { message: 'La carga ya no está activa' } : {},
+      },
+    })
+
+    await expect(cancelManualLoad({
+      ...manualEntry,
+      id: 'load-12',
+      totalCost: 13500,
+      createdAt: '2026-12-11',
+    }, 'Error de registro')).rejects.toMatchObject({ status, message })
   })
 
   it('registers initial inventory with the carga body type and local lines', async () => {

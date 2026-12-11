@@ -11,6 +11,7 @@ import {
   listPriceHistory,
   listProducts,
   ProductosServiceError,
+  reverseDemoStockEntry,
   updateCategory,
   updateCategoryStatus,
   updateProduct,
@@ -88,6 +89,32 @@ describe('productos service', () => {
       averageCost: 4553,
       hasMovements: true,
     })
+
+  })
+
+  it('reverses a demo carga and rejects a reversal that would make stock negative', async () => {
+    applyDemoStockEntry('demo-local-centro', [{
+      productId: 'demo-product-1',
+      quantity: 5,
+      unitCost: 5000,
+    }])
+    reverseDemoStockEntry('demo-local-centro', [{
+      productId: 'demo-product-1',
+      quantity: 5,
+      unitCost: 5000,
+    }])
+    const afterReversal = (await listProducts()).find((item) => item.id === 'demo-product-1')
+    expect(afterReversal?.stockByLocal?.['demo-local-centro']).toBe(24)
+    expect(afterReversal?.stockTotal).toBe(42)
+    expect(afterReversal?.averageCost).toBe(4500)
+
+    expect(() => reverseDemoStockEntry('demo-local-centro', [{
+      productId: 'demo-product-1',
+      quantity: 25,
+      unitCost: 4500,
+    }])).toThrow('No se puede anular: algún producto quedaría con stock negativo')
+    const afterRejectedReversal = (await listProducts()).find((item) => item.id === 'demo-product-1')
+    expect(afterRejectedReversal?.stockByLocal?.['demo-local-centro']).toBe(24)
   })
 
   it('restores seeded per-local stock for products saved before local stock was added', async () => {
