@@ -142,7 +142,7 @@ const quickActions: readonly QuickAction[] = [
     label: 'Registrar carga',
     icon: '↥',
     tone: 'blue',
-    ownerPath: routes.owner.modules.inventory,
+    ownerPath: `${routes.owner.modules.inventory}?tab=register`,
   },
   {
     key: 'new-sale',

@@ -131,6 +131,41 @@ function writeProducts(products: ProductRecord[]) {
   localStorage.setItem(productsStorageKey, JSON.stringify(products))
 }
 
+export function applyDemoStockEntry(
+  localId: string,
+  lines: Array<{ productId: string; quantity: number; unitCost: number }>,
+) {
+  const products = readProducts()
+  const updatedProducts = [...products]
+
+  lines.forEach((line) => {
+    const index = updatedProducts.findIndex((product) => product.id === line.productId)
+    if (index < 0) {
+      throw new ProductosServiceError('Uno de los productos ya no está disponible.', 400)
+    }
+
+    const product = updatedProducts[index]
+    const currentLocalStock = product.stockByLocal?.[localId] ?? 0
+    const nextStockByLocal = {
+      ...product.stockByLocal,
+      [localId]: currentLocalStock + line.quantity,
+    }
+    const nextStockTotal = product.stockTotal + line.quantity
+    const averageCost = nextStockTotal > 0
+      ? Math.round((product.averageCost * product.stockTotal + line.unitCost * line.quantity) / nextStockTotal)
+      : line.unitCost
+    updatedProducts[index] = {
+      ...product,
+      averageCost,
+      stockTotal: nextStockTotal,
+      stockByLocal: nextStockByLocal,
+      hasMovements: true,
+    }
+  })
+
+  writeProducts(updatedProducts)
+}
+
 function writeHistory(history: PriceHistoryRecord[]) {
   localStorage.setItem(historyStorageKey, JSON.stringify(history))
 }
@@ -645,7 +680,10 @@ function addHistory(
   return [record, ...history]
 }
 
-export async function createProduct(values: ProductFormValues): Promise<ProductRecord> {
+export async function createProduct(
+  values: ProductFormValues,
+  options: { skipGlobalErrorToast?: boolean } = {},
+): Promise<ProductRecord> {
   const name = values.name.trim()
   if (isDemoAuthEnabled) {
     await waitForDemo()
@@ -683,14 +721,18 @@ export async function createProduct(values: ProductFormValues): Promise<ProductR
   }
 
   try {
-    const { data } = await http.post<ApiProduct>('/productos', {
-      nombre: name,
-      id_categoria: values.categoryId || null,
-      margen: values.margin,
-      precio_venta: values.salePrice,
-      stock_minimo: values.minimumStock,
-      dias_garantia: values.warrantyDays,
-    })
+    const { data } = await http.post<ApiProduct>(
+      '/productos',
+      {
+        nombre: name,
+        id_categoria: values.categoryId || null,
+        margen: values.margin,
+        precio_venta: values.salePrice,
+        stock_minimo: values.minimumStock,
+        dias_garantia: values.warrantyDays,
+      },
+      options.skipGlobalErrorToast ? { mycellSkipGlobalErrorToast: true } : undefined,
+    )
     return mapProduct(data)
   } catch (error) {
     throw getApiError(error, 'No fue posible guardar el producto.')

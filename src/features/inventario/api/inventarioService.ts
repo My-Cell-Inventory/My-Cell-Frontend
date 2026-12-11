@@ -1,0 +1,672 @@
+import axios from 'axios'
+import { http } from '../../../shared/services/http'
+import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
+import {
+  applyDemoStockEntry,
+  createProduct,
+  listProducts,
+  ProductosServiceError,
+} from '../../productos/api/productosService'
+import type {
+  ManualEntryField,
+  ManualEntryLineField,
+  ManualEntryRequest,
+  ManualLoadRecord,
+  SupplierRecord,
+} from '../types'
+
+const demoSuppliers: SupplierRecord[] = [
+  { id: 'demo-supplier-movil-plus', name: 'Distribuidora Móvil Plus' },
+  { id: 'demo-supplier-green-tech', name: 'Green Tech' },
+  { id: 'demo-supplier-accesorios', name: 'Accesorios Colombia' },
+]
+const suppliersStorageKey = 'mycell_demo_suppliers'
+const loadsStorageKey = 'mycell_demo_inventory_loads'
+
+interface ApiSupplier {
+  id_proveedor: number | string
+  nombre: string
+  activo?: boolean
+}
+
+interface ApiLoadResponse {
+  id_carga?: number | string
+}
+
+interface ApiLoadLine {
+  id_producto?: number | string
+  producto?: string | {
+    id_producto?: number | string
+    nombre?: string
+    categoria?: string | { nombre?: string }
+  }
+  nombre_producto?: string
+  categoria?: string | { nombre?: string }
+  cantidad: number
+  costo_unitario: number
+}
+
+interface ApiLoad {
+  id_carga: number | string
+  id_proveedor?: number | string
+  proveedor?: string | { id_proveedor?: number | string; nombre?: string }
+  nombre_proveedor?: string
+  numero_documento?: string | null
+  fecha_documento: string
+  fecha_registro?: string
+  id_local?: number | string
+  local?: string | { id_local?: number | string; nombre?: string }
+  lineas: ApiLoadLine[]
+  total?: number
+  total_costo?: number
+  estado?: string
+}
+
+export class InventarioServiceError extends Error {
+  readonly status: number
+  readonly fieldErrors: Partial<Record<ManualEntryField, string>>
+  readonly lineErrors: Record<number, Partial<Record<ManualEntryLineField, string>>>
+
+  constructor(
+    message: string,
+    status: number,
+    fieldErrors: Partial<Record<ManualEntryField, string>> = {},
+    lineErrors: Record<number, Partial<Record<ManualEntryLineField, string>>> = {},
+  ) {
+    super(message)
+    this.name = 'InventarioServiceError'
+    this.status = status
+    this.fieldErrors = fieldErrors
+    this.lineErrors = lineErrors
+  }
+}
+
+function waitForDemo() {
+  return new Promise<void>((resolve) => window.setTimeout(resolve, 250))
+}
+
+export function normalizeSupplierName(name: string) {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLocaleLowerCase()
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object'
+}
+
+function readDemoSuppliers(): SupplierRecord[] {
+  try {
+    const stored = localStorage.getItem(suppliersStorageKey)
+    if (!stored) return demoSuppliers
+    const parsed: unknown = JSON.parse(stored)
+    if (!Array.isArray(parsed)) return demoSuppliers
+    const additions = parsed.filter((item): item is SupplierRecord => {
+      if (
+        !isRecord(item)
+        || typeof item.id !== 'string'
+        || typeof item.name !== 'string'
+      ) {
+        return false
+      }
+      const name = item.name
+      return !demoSuppliers.some((supplier) => (
+        normalizeSupplierName(supplier.name) === normalizeSupplierName(name)
+      ))
+    })
+    return [...demoSuppliers, ...additions]
+  } catch {
+    return demoSuppliers
+  }
+}
+
+function readDemoLoads(): ManualLoadRecord[] {
+  try {
+    const stored = localStorage.getItem(loadsStorageKey)
+    if (!stored) return []
+    const value: unknown = JSON.parse(stored)
+    if (!Array.isArray(value)) return []
+    return value.filter((item): item is ManualLoadRecord => (
+      isRecord(item)
+      && typeof item.id === 'string'
+      && typeof item.supplierId === 'string'
+      && typeof item.supplierName === 'string'
+      && typeof item.documentNumber === 'string'
+      && typeof item.documentDate === 'string'
+      && typeof item.localId === 'string'
+      && typeof item.localName === 'string'
+      && Array.isArray(item.lines)
+      && typeof item.totalCost === 'number'
+      && typeof item.createdAt === 'string'
+    ))
+  } catch {
+    return []
+  }
+}
+
+function mapSupplier(value: unknown): SupplierRecord {
+  if (!isRecord(value)) {
+    throw new InventarioServiceError('La respuesta de proveedores no tiene un formato válido.', 500)
+  }
+  const supplier = value as Partial<ApiSupplier>
+  if (
+    (typeof supplier.id_proveedor !== 'number' && typeof supplier.id_proveedor !== 'string')
+    || typeof supplier.nombre !== 'string'
+  ) {
+    throw new InventarioServiceError('La respuesta de proveedores no tiene un formato válido.', 500)
+  }
+  return { id: String(supplier.id_proveedor), name: supplier.nombre }
+}
+
+function mapLoad(value: unknown): ManualLoadRecord {
+  if (!isRecord(value) || !Array.isArray(value.lineas)) {
+    throw new InventarioServiceError('La respuesta del historial de cargas no tiene un formato válido.', 500)
+  }
+  const load = value as Partial<ApiLoad>
+  const supplier = typeof load.proveedor === 'string'
+    ? load.proveedor
+    : load.proveedor && load.proveedor.nombre
+  const local = typeof load.local === 'string' ? load.local : load.local?.nombre
+  const supplierId = load.id_proveedor ?? (
+    typeof load.proveedor === 'object' && load.proveedor !== null
+      ? load.proveedor.id_proveedor
+      : undefined
+  )
+  const localId = load.id_local ?? (
+    typeof load.local === 'object' && load.local !== null ? load.local.id_local : undefined
+  )
+  if (
+    (typeof load.id_carga !== 'number' && typeof load.id_carga !== 'string')
+    || !load.fecha_documento
+    || (typeof localId !== 'number' && typeof localId !== 'string')
+    || !Array.isArray(load.lineas)
+  ) {
+    throw new InventarioServiceError('La respuesta del historial de cargas no tiene un formato válido.', 500)
+  }
+
+  const lines = load.lineas.map((line) => {
+    if (
+      !isRecord(line)
+      || typeof line.cantidad !== 'number'
+      || !Number.isFinite(line.cantidad)
+      || typeof line.costo_unitario !== 'number'
+      || !Number.isFinite(line.costo_unitario)
+    ) {
+      throw new InventarioServiceError('Una línea del historial de cargas tiene un formato inválido.', 500)
+    }
+    const item = line as ApiLoadLine
+    const product = typeof item.producto === 'object' && item.producto !== null
+      ? item.producto
+      : undefined
+    const productId = item.id_producto ?? (
+      product?.id_producto
+    )
+    const productName = item.nombre_producto
+      ?? (typeof item.producto === 'string' ? item.producto : item.producto?.nombre)
+      ?? (productId === undefined ? 'Producto' : `Producto ${productId}`)
+    const category = item.categoria
+      ?? product?.categoria
+    const categoryName = typeof category === 'string' ? category : category?.nombre ?? ''
+    return {
+      productId: productId === undefined ? '' : String(productId),
+      categoryId: '',
+      productName,
+      categoryName,
+      quantity: item.cantidad,
+      unitCost: item.costo_unitario,
+    }
+  })
+  const reportedTotal = load.total ?? load.total_costo
+  const totalCost = typeof reportedTotal === 'number' && Number.isFinite(reportedTotal)
+    ? reportedTotal
+    : lines.reduce((total, line) => total + line.quantity * line.unitCost, 0)
+  const status = load.estado?.toLocaleLowerCase()
+
+  return {
+    id: String(load.id_carga),
+    supplierId: supplierId === undefined ? '' : String(supplierId),
+    supplierName: supplier ?? load.nombre_proveedor ?? 'Proveedor',
+    documentNumber: load.numero_documento ?? '',
+    documentDate: load.fecha_documento,
+    localId: String(localId),
+    localName: local ?? `Local ${localId}`,
+    lines,
+    totalCost,
+    createdAt: load.fecha_registro ?? load.fecha_documento,
+    status: status === 'anulada' || status === 'cancelled' ? 'cancelled' : 'active',
+  }
+}
+
+export async function listManualLoads(): Promise<ManualLoadRecord[]> {
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    return readDemoLoads()
+  }
+
+  try {
+    const { data } = await http.get<unknown>('/cargas', {
+      mycellSkipGlobalErrorToast: true,
+    })
+    const records = Array.isArray(data)
+      ? data
+      : isRecord(data) && Array.isArray(data.cargas)
+        ? data.cargas
+        : undefined
+    if (!records) {
+      throw new InventarioServiceError('La respuesta del historial de cargas no tiene un formato válido.', 500)
+    }
+    return records
+      .map(mapLoad)
+      .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))
+  } catch (error) {
+    if (error instanceof InventarioServiceError) throw error
+    if (axios.isAxiosError(error)) {
+      const status = error.response?.status ?? 500
+      const data = error.response?.data as { message?: unknown; detail?: unknown } | undefined
+      throw new InventarioServiceError(
+        typeof data?.message === 'string'
+          ? data.message
+          : typeof data?.detail === 'string'
+            ? data.detail
+            : 'No fue posible cargar el historial de cargas.',
+        status,
+      )
+    }
+    throw new InventarioServiceError('No fue posible cargar el historial de cargas.', 500)
+  }
+}
+
+export async function listSuppliers(): Promise<SupplierRecord[]> {
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    return readDemoSuppliers()
+  }
+
+  try {
+    const { data } = await http.get<unknown>('/proveedores')
+    const records = Array.isArray(data)
+      ? data
+      : isRecord(data) && Array.isArray(data.proveedores)
+        ? data.proveedores
+        : undefined
+    if (!records) {
+      throw new InventarioServiceError('La respuesta de proveedores no tiene un formato válido.', 500)
+    }
+    return records
+      .filter((record) => !isRecord(record) || record.activo !== false)
+      .map(mapSupplier)
+  } catch (error) {
+    if (error instanceof InventarioServiceError) throw error
+    if (axios.isAxiosError(error)) {
+      const status = error.response?.status ?? 500
+      const data = error.response?.data as { message?: unknown; detail?: unknown } | undefined
+      throw new InventarioServiceError(
+        typeof data?.message === 'string'
+          ? data.message
+          : typeof data?.detail === 'string'
+            ? data.detail
+            : 'No fue posible cargar los proveedores.',
+        status,
+      )
+    }
+    throw new InventarioServiceError('No fue posible cargar los proveedores.', 500)
+  }
+}
+
+export async function createSupplier(name: string): Promise<SupplierRecord> {
+  const normalizedName = name.trim().replace(/\s+/g, ' ')
+  if (!normalizedName) {
+    throw new InventarioServiceError(
+      'Escribe el nombre del proveedor.',
+      400,
+      { supplierId: 'Escribe el nombre del proveedor.' },
+    )
+  }
+
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    const suppliers = readDemoSuppliers()
+    const existing = suppliers.find((supplier) => (
+      normalizeSupplierName(supplier.name) === normalizeSupplierName(normalizedName)
+    ))
+    if (existing) return existing
+    const created = { id: `demo-supplier-${Date.now()}`, name: normalizedName }
+    localStorage.setItem(suppliersStorageKey, JSON.stringify([...suppliers, created]))
+    return created
+  }
+
+  try {
+    const { data } = await http.post<unknown>(
+      '/proveedores',
+      { nombre: normalizedName },
+      { mycellSkipGlobalErrorToast: true },
+    )
+    const record = isRecord(data) && isRecord(data.proveedor) ? data.proveedor : data
+    if (!isRecord(record)) {
+      throw new InventarioServiceError('La respuesta al crear el proveedor no tiene un formato válido.', 500)
+    }
+    const supplier = record as Partial<ApiSupplier>
+    if (typeof supplier.id_proveedor !== 'number' && typeof supplier.id_proveedor !== 'string') {
+      throw new InventarioServiceError('La respuesta al crear el proveedor no tiene un formato válido.', 500)
+    }
+    return {
+      id: String(supplier.id_proveedor),
+      name: typeof supplier.nombre === 'string' ? supplier.nombre : normalizedName,
+    }
+  } catch (error) {
+    if (error instanceof InventarioServiceError) throw error
+    const status = axios.isAxiosError(error) ? error.response?.status ?? 500 : 500
+    const data = axios.isAxiosError(error)
+      ? error.response?.data as { message?: unknown; detail?: unknown } | undefined
+      : undefined
+    const message = status === 409
+      ? 'Ya existe un proveedor con ese nombre. Selecciónalo de la lista.'
+      : typeof data?.message === 'string'
+        ? data.message
+        : typeof data?.detail === 'string'
+          ? data.detail
+          : 'No fue posible crear el proveedor.'
+    throw new InventarioServiceError(
+      message,
+      status,
+      status === 400 || status === 409 ? { supplierId: message } : {},
+    )
+  }
+}
+
+async function resolveSupplier(request: ManualEntryRequest): Promise<ManualEntryRequest> {
+  if (request.supplierId) return request
+  const normalizedName = normalizeSupplierName(request.supplierName)
+  if (!normalizedName) {
+    throw new InventarioServiceError(
+      'Escribe o selecciona un proveedor.',
+      400,
+      { supplierId: 'Escribe o selecciona un proveedor.' },
+    )
+  }
+
+  const existing = (await listSuppliers()).find((supplier) => (
+    normalizeSupplierName(supplier.name) === normalizedName
+  ))
+  const supplier = existing ?? await createSupplier(request.supplierName)
+  return { ...request, supplierId: supplier.id, supplierName: supplier.name }
+}
+
+function mapApiField(field: string): ManualEntryField | ManualEntryLineField | undefined {
+  const normalized = field.toLocaleLowerCase()
+  const fields: Record<string, ManualEntryField | ManualEntryLineField> = {
+    proveedor: 'supplierId',
+    id_proveedor: 'supplierId',
+    supplier_id: 'supplierId',
+    numero_documento: 'documentNumber',
+    document_number: 'documentNumber',
+    fecha_documento: 'documentDate',
+    document_date: 'documentDate',
+    id_local: 'localId',
+    local_id: 'localId',
+    local: 'localId',
+    id_producto: 'productName',
+    producto: 'productName',
+    product_id: 'productName',
+    nombre_producto: 'productName',
+    nombre: 'productName',
+    id_categoria: 'categoryId',
+    categoria: 'categoryId',
+    cantidad: 'quantity',
+    quantity: 'quantity',
+    costo_unitario: 'unitCost',
+    unit_cost: 'unitCost',
+  }
+  return fields[normalized]
+}
+
+function getApiError(error: unknown): InventarioServiceError {
+  if (!axios.isAxiosError(error)) {
+    return new InventarioServiceError('No fue posible registrar la carga.', 500)
+  }
+
+  const status = error.response?.status ?? 500
+  const data = error.response?.data as {
+    message?: unknown
+    detail?: unknown
+    errors?: unknown
+  } | undefined
+  const responseMessage = typeof data?.message === 'string'
+    ? data.message
+    : typeof data?.detail === 'string'
+      ? data.detail
+      : undefined
+  const fieldErrors: Partial<Record<ManualEntryField, string>> = {}
+  const lineErrors: Record<number, Partial<Record<ManualEntryLineField, string>>> = {}
+  const rawErrors = data?.errors ?? data?.detail
+
+  const assignError = (path: unknown, message: unknown) => {
+    if (typeof message !== 'string') return
+    const parts = Array.isArray(path) ? path.map(String) : String(path).split(/[.[\]]+/).filter(Boolean)
+    const fieldIndex = parts.findIndex((part) => part === 'lineas' || part === 'lines')
+    if (fieldIndex >= 0) {
+      const lineIndex = Number(parts[fieldIndex + 1])
+      const field = mapApiField(parts[fieldIndex + 2] ?? '')
+      if (Number.isInteger(lineIndex) && lineIndex >= 0 && field) {
+        lineErrors[lineIndex] = { ...lineErrors[lineIndex], [field]: message }
+      }
+      return
+    }
+    const field = mapApiField(String(parts.at(-1) ?? ''))
+    if (field === 'supplierId' || field === 'documentNumber' || field === 'documentDate' || field === 'localId') {
+      fieldErrors[field] = message
+    }
+  }
+
+  if (Array.isArray(rawErrors)) {
+    rawErrors.forEach((item) => {
+      if (!isRecord(item)) return
+      assignError(item.loc ?? item.field, item.msg ?? item.message)
+    })
+  } else if (isRecord(rawErrors)) {
+    Object.entries(rawErrors).forEach(([field, value]) => {
+      const message = Array.isArray(value) ? value[0] : value
+      if (field === 'lineas' && Array.isArray(value)) {
+        value.forEach((lineError, index) => {
+          if (!isRecord(lineError)) return
+          Object.entries(lineError).forEach(([lineField, lineMessage]) => {
+            assignError(['lineas', index, lineField], Array.isArray(lineMessage) ? lineMessage[0] : lineMessage)
+          })
+        })
+      } else {
+        assignError(field, message)
+      }
+    })
+  }
+
+  if (status === 409) {
+    fieldErrors.documentNumber = 'Ya existe una carga con este documento para el proveedor.'
+    return new InventarioServiceError(
+      'Ya existe una carga con este documento para el proveedor.',
+      status,
+      fieldErrors,
+      lineErrors,
+    )
+  }
+
+  return new InventarioServiceError(
+    responseMessage ?? 'No fue posible registrar la carga.',
+    status,
+    fieldErrors,
+    lineErrors,
+  )
+}
+
+function normalizeProductName(name: string) {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLocaleLowerCase()
+}
+
+async function resolveNewProducts(request: ManualEntryRequest): Promise<ManualEntryRequest> {
+  if (request.lines.every((line) => line.productId)) return request
+
+  let products
+  try {
+    products = await listProducts('all')
+  } catch {
+    throw new InventarioServiceError('No fue posible verificar los productos antes de crear la carga.', 500)
+  }
+
+  const resolvedLines = [...request.lines]
+  for (let index = 0; index < resolvedLines.length; index += 1) {
+    const line = resolvedLines[index]
+    if (line.productId) continue
+
+    let existing = products.find((product) => (
+      normalizeProductName(product.name) === normalizeProductName(line.productName)
+    ))
+    if (existing?.status === 'inactive') {
+      throw new InventarioServiceError(
+        `El producto "${existing.name}" está inactivo. Reactívalo antes de registrar su entrada.`,
+        400,
+        {},
+        { [index]: { productName: 'El producto está inactivo.' } },
+      )
+    }
+
+    if (!existing) {
+      try {
+        existing = await createProduct({
+          name: line.productName,
+          categoryId: line.categoryId,
+          margin: null,
+          salePrice: null,
+          minimumStock: 2,
+          warrantyDays: 30,
+        }, { skipGlobalErrorToast: true })
+      } catch (error) {
+        if (error instanceof ProductosServiceError && error.status === 409) {
+          try {
+            existing = (await listProducts('all')).find((product) => (
+              normalizeProductName(product.name) === normalizeProductName(line.productName)
+              && product.status === 'active'
+            ))
+          } catch {
+            existing = undefined
+          }
+        }
+        if (!existing) {
+          const message = error instanceof Error ? error.message : 'No fue posible crear el producto.'
+          const status = error instanceof ProductosServiceError ? error.status : 500
+          throw new InventarioServiceError(
+            `No se pudo crear "${line.productName}": ${message}`,
+            status,
+            {},
+            { [index]: { productName: message } },
+          )
+        }
+      }
+      products.push(existing)
+    }
+
+    resolvedLines[index] = {
+      ...line,
+      productId: existing.id,
+      categoryId: existing.categoryId,
+      categoryName: existing.categoryName,
+      productName: existing.name,
+    }
+  }
+
+  return { ...request, lines: resolvedLines }
+}
+
+export async function registerManualEntry(
+  request: ManualEntryRequest,
+): Promise<ManualLoadRecord> {
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    const resolvedSupplierRequest = await resolveSupplier(request)
+    const loads = readDemoLoads()
+    if (loads.some((load) => (
+      load.supplierId === resolvedSupplierRequest.supplierId
+      && normalizeProductName(load.documentNumber) === normalizeProductName(resolvedSupplierRequest.documentNumber)
+    ))) {
+      throw new InventarioServiceError(
+        'Ya existe una carga con este documento para el proveedor.',
+        409,
+        { documentNumber: 'Ya existe una carga con este documento para el proveedor.' },
+      )
+    }
+
+    const resolvedRequest = await resolveNewProducts(resolvedSupplierRequest)
+    const totalCost = resolvedRequest.lines.reduce((total, line) => total + line.quantity * line.unitCost, 0)
+    const created: ManualLoadRecord = {
+      ...resolvedRequest,
+      id: `demo-load-${Date.now()}`,
+      totalCost,
+      createdAt: new Date().toISOString(),
+    }
+    applyDemoStockEntry(resolvedRequest.localId, resolvedRequest.lines)
+    localStorage.setItem(loadsStorageKey, JSON.stringify([created, ...loads]))
+    return created
+  }
+
+  const resolvedSupplierRequest = await resolveSupplier(request)
+  const existingLoads = await listManualLoads()
+  const duplicate = existingLoads.find((load) => (
+    load.status !== 'cancelled'
+    && load.supplierId === resolvedSupplierRequest.supplierId
+    && normalizeProductName(load.documentNumber) === normalizeProductName(resolvedSupplierRequest.documentNumber)
+  ))
+  if (duplicate) {
+    throw new InventarioServiceError(
+      'Ya existe una carga con este documento para el proveedor.',
+      409,
+      { documentNumber: 'Ya existe una carga con este documento para el proveedor.' },
+    )
+  }
+
+  const resolvedRequest = await resolveNewProducts(resolvedSupplierRequest)
+  const newProductNames = resolvedSupplierRequest.lines
+    .filter((line) => !line.productId)
+    .map((line) => line.productName)
+  try {
+    const { data } = await http.post<ApiLoadResponse>(
+      '/cargas',
+      {
+        id_proveedor: resolvedRequest.supplierId,
+        numero_documento: resolvedRequest.documentNumber,
+        fecha_documento: resolvedRequest.documentDate,
+        id_local: resolvedRequest.localId,
+        lineas: resolvedRequest.lines.map((line) => ({
+          id_producto: line.productId,
+          cantidad: line.quantity,
+          costo_unitario: line.unitCost,
+        })),
+      },
+      { mycellSkipGlobalErrorToast: true },
+    )
+    const totalCost = resolvedRequest.lines.reduce((total, line) => total + line.quantity * line.unitCost, 0)
+    return {
+      ...resolvedRequest,
+      id: data?.id_carga === undefined ? `load-${Date.now()}` : String(data.id_carga),
+      totalCost,
+      createdAt: new Date().toISOString(),
+      status: 'active',
+    }
+  } catch (error) {
+    const apiError = getApiError(error)
+    if (newProductNames.length > 0) {
+      throw new InventarioServiceError(
+        `${apiError.message} Si se creó algún producto nuevo, quedó pendiente en el catálogo. Puedes reintentar para agregarle el stock.`,
+        apiError.status,
+        apiError.fieldErrors,
+        apiError.lineErrors,
+      )
+    }
+    throw apiError
+  }
+}

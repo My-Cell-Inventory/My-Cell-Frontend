@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createCategory,
   createProduct,
+  applyDemoStockEntry,
   deleteProduct,
   deleteCategory,
   getProductCost,
@@ -65,6 +66,28 @@ describe('productos service', () => {
     expect(first?.stockByLocal?.['demo-local-unicentro']).toBe(18)
     expect(lowStock?.stockByLocal?.['demo-local-unicentro']).toBe(3)
     expect(lowStock?.minimumStock).toBe(5)
+  })
+
+  it('adds demo load quantities to local stock and recalculates average cost', async () => {
+    const product = (await listProducts()).find((item) => item.id === 'demo-product-1')
+    if (!product) throw new Error('Expected seeded product')
+
+    applyDemoStockEntry('demo-local-centro', [{
+      productId: product.id,
+      quantity: 5,
+      unitCost: 5000,
+    }])
+
+    const updated = (await listProducts()).find((item) => item.id === product.id)
+    expect(updated).toMatchObject({
+      stockTotal: 47,
+      stockByLocal: {
+        'demo-local-centro': 29,
+        'demo-local-unicentro': 18,
+      },
+      averageCost: 4553,
+      hasMovements: true,
+    })
   })
 
   it('restores seeded per-local stock for products saved before local stock was added', async () => {
