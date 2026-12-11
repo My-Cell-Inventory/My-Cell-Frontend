@@ -7,6 +7,7 @@ import {
   listProducts,
   ProductosServiceError,
   updateCategory,
+  updateCategoryStatus,
   updateProduct,
   updateProductStatus,
 } from './productosService'
@@ -39,11 +40,21 @@ describe('productos service', () => {
   })
 
   it('creates, renames, and deletes an unused category', async () => {
-    const created = await createCategory('  Accesorios   premium ')
-    expect(created.name).toBe('Accesorios premium')
+    const created = await createCategory('  Accesorios   premium ', 125)
+    expect(created).toMatchObject({
+      name: 'Accesorios premium',
+      defaultMargin: 125,
+      status: 'active',
+    })
 
-    const updated = await updateCategory(created.id, 'Accesorios de lujo')
-    expect(updated.name).toBe('Accesorios de lujo')
+    const updated = await updateCategory(created.id, {
+      name: 'Accesorios de lujo',
+      defaultMargin: 150,
+    })
+    expect(updated).toMatchObject({
+      name: 'Accesorios de lujo',
+      defaultMargin: 150,
+    })
 
     await deleteCategory(updated.id, 0)
     await expect(listCategories()).resolves.not.toContainEqual(
@@ -59,9 +70,27 @@ describe('productos service', () => {
   })
 
   it('rejects duplicate category names', async () => {
-    await expect(createCategory(' fundas ')).rejects.toMatchObject({
+    await expect(createCategory(' fundas ', 100)).rejects.toMatchObject({
       status: 409,
       fieldErrors: { name: 'Ya existe una categoría con ese nombre.' },
+    })
+  })
+
+  it('deactivates categories and prevents assigning them to new products', async () => {
+    const category = await createCategory('Repuestos', 110)
+    const inactive = await updateCategoryStatus(category, 'inactive')
+    expect(inactive.status).toBe('inactive')
+
+    await expect(createProduct({
+      name: 'Pantalla de prueba',
+      categoryId: category.id,
+      margin: 110,
+      salePrice: null,
+      minimumStock: 1,
+      warrantyDays: 0,
+    })).rejects.toMatchObject({
+      status: 400,
+      fieldErrors: { categoryId: 'Selecciona una categoría activa.' },
     })
   })
 

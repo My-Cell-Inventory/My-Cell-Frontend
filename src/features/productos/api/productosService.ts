@@ -15,12 +15,12 @@ const historyStorageKey = 'mycell_demo_price_history'
 const demoDelayMs = 250
 
 const initialCategories: ProductCategory[] = [
-  { id: 'cat-fundas', name: 'Fundas', defaultMargin: 150 },
-  { id: 'cat-protectores', name: 'Protectores', defaultMargin: 200 },
-  { id: 'cat-cargadores', name: 'Cargadores', defaultMargin: 90 },
-  { id: 'cat-cables', name: 'Cables', defaultMargin: 120 },
-  { id: 'cat-audio', name: 'Audio', defaultMargin: 100 },
-  { id: 'cat-accesorios', name: 'Accesorios', defaultMargin: 140 },
+  { id: 'cat-fundas', name: 'Fundas', defaultMargin: 150, status: 'active' },
+  { id: 'cat-protectores', name: 'Protectores', defaultMargin: 200, status: 'active' },
+  { id: 'cat-cargadores', name: 'Cargadores', defaultMargin: 90, status: 'active' },
+  { id: 'cat-cables', name: 'Cables', defaultMargin: 120, status: 'active' },
+  { id: 'cat-audio', name: 'Audio', defaultMargin: 100, status: 'active' },
+  { id: 'cat-accesorios', name: 'Accesorios', defaultMargin: 140, status: 'active' },
 ]
 
 const initialProducts: ProductRecord[] = [
@@ -68,7 +68,10 @@ function readJson<T>(key: string, fallback: T[], isValid: (value: unknown) => va
 function isCategory(value: unknown): value is ProductCategory {
   if (!value || typeof value !== 'object') return false
   const item = value as Partial<ProductCategory>
-  return typeof item.id === 'string' && typeof item.name === 'string' && typeof item.defaultMargin === 'number'
+  return typeof item.id === 'string'
+    && typeof item.name === 'string'
+    && typeof item.defaultMargin === 'number'
+    && (item.status === undefined || item.status === 'active' || item.status === 'inactive')
 }
 
 function isProduct(value: unknown): value is ProductRecord {
@@ -104,6 +107,7 @@ function readProducts() {
 
 function readCategories() {
   return readJson(categoriesStorageKey, initialCategories, isCategory)
+    .map((category) => ({ ...category, status: category.status ?? 'active' }))
 }
 
 function readHistory() {
@@ -141,6 +145,8 @@ function getApiError(
       const fieldMap: Record<string, keyof typeof fields> = {
         nombre: 'name',
         name: 'name',
+        margen_defecto: 'margin',
+        default_margin: 'margin',
         id_categoria: 'categoryId',
         categoria: 'categoryId',
         margen: 'margin',
@@ -166,6 +172,7 @@ interface ApiCategory {
   id_categoria: string | number
   nombre: string
   margen_defecto?: number
+  activo?: boolean
 }
 
 interface ApiProduct {
@@ -188,6 +195,7 @@ function mapCategory(category: ApiCategory): ProductCategory {
     id: String(category.id_categoria),
     name: category.nombre,
     defaultMargin: category.margen_defecto ?? 100,
+    status: category.activo === false ? 'inactive' : 'active',
   }
 }
 
@@ -245,38 +253,54 @@ export async function listCategories(): Promise<ProductCategory[]> {
   }
 }
 
-export async function createCategory(name: string): Promise<ProductCategory> {
+function validateCategory(name: string, defaultMargin: number) {
   const normalizedName = name.trim().replace(/\s+/g, ' ')
   if (!normalizedName) {
     throw new ProductosServiceError('Escribe el nombre de la categoría.', 400, { name: 'Escribe el nombre de la categoría.' })
   }
+  if (!Number.isFinite(defaultMargin) || defaultMargin < 0) {
+    throw new ProductosServiceError(
+      'El margen debe ser un número igual o mayor a cero.',
+      400,
+      { margin: 'Ingresa un margen válido igual o mayor a cero.' },
+    )
+  }
+  return normalizedName
+}
+
+export async function createCategory(name: string, defaultMargin: number): Promise<ProductCategory> {
+  const normalizedName = validateCategory(name, defaultMargin)
   if (isDemoAuthEnabled) {
     await waitForDemo()
     const categories = readCategories()
     if (categories.some((category) => normalizeName(category.name) === normalizeName(normalizedName))) {
       throw new ProductosServiceError('Ya existe una categoría con ese nombre.', 409, { name: 'Ya existe una categoría con ese nombre.' })
     }
-    const created = {
+    const created: ProductCategory = {
       id: `demo-category-${Date.now()}`,
       name: normalizedName,
-      defaultMargin: 100,
+      defaultMargin,
+      status: 'active',
     }
     localStorage.setItem(categoriesStorageKey, JSON.stringify([...categories, created]))
     return created
   }
   try {
-    const { data } = await http.post<ApiCategory>('/categorias', { nombre: normalizedName })
+    const { data } = await http.post<ApiCategory>('/categorias', {
+      nombre: normalizedName,
+      margen_defecto: defaultMargin,
+    })
     return mapCategory(data)
   } catch (error) {
     throw getApiError(error, 'No fue posible crear la categoría.', 'Ya existe una categoría con ese nombre.')
   }
 }
 
-export async function updateCategory(categoryId: string, name: string): Promise<ProductCategory> {
-  const normalizedName = name.trim().replace(/\s+/g, ' ')
-  if (!normalizedName) {
-    throw new ProductosServiceError('Escribe el nombre de la categoría.', 400, { name: 'Escribe el nombre de la categoría.' })
-  }
+export async function updateCategory(
+  categoryId: string,
+  values: { name: string; defaultMargin: number },
+): Promise<ProductCategory> {
+  const normalizedName = validateCategory(values.name, values.defaultMargin)
   if (isDemoAuthEnabled) {
     await waitForDemo()
     const categories = readCategories()
@@ -287,7 +311,7 @@ export async function updateCategory(categoryId: string, name: string): Promise<
     ))) {
       throw new ProductosServiceError('Ya existe una categoría con ese nombre.', 409, { name: 'Ya existe una categoría con ese nombre.' })
     }
-    const updated = { ...current, name: normalizedName }
+    const updated = { ...current, name: normalizedName, defaultMargin: values.defaultMargin }
     localStorage.setItem(categoriesStorageKey, JSON.stringify(
       categories.map((category) => category.id === categoryId ? updated : category),
     ))
@@ -302,10 +326,35 @@ export async function updateCategory(categoryId: string, name: string): Promise<
   try {
     const { data } = await http.put<ApiCategory>(`/categorias/${encodeURIComponent(categoryId)}`, {
       nombre: normalizedName,
+      margen_defecto: values.defaultMargin,
     })
     return mapCategory(data)
   } catch (error) {
     throw getApiError(error, 'No fue posible actualizar la categoría.', 'Ya existe una categoría con ese nombre.')
+  }
+}
+
+export async function updateCategoryStatus(
+  category: ProductCategory,
+  status: ProductCategory['status'],
+): Promise<ProductCategory> {
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    const categories = readCategories()
+    const updated = { ...category, status }
+    localStorage.setItem(categoriesStorageKey, JSON.stringify(
+      categories.map((candidate) => candidate.id === category.id ? updated : candidate),
+    ))
+    return updated
+  }
+  try {
+    const { data } = await http.patch<ApiCategory>(
+      `/categorias/${encodeURIComponent(category.id)}/estado`,
+      { activo: status === 'active' },
+    )
+    return mapCategory(data)
+  } catch (error) {
+    throw getApiError(error, 'No fue posible actualizar el estado de la categoría.')
   }
 }
 
@@ -391,6 +440,22 @@ function validateDemoProduct(values: ProductFormValues, products: ProductRecord[
   return name
 }
 
+function validateDemoCategoryAssignment(
+  categoryId: string,
+  categories: ProductCategory[],
+  existingCategoryId?: string,
+) {
+  if (!categoryId) return
+  const category = categories.find((item) => item.id === categoryId)
+  if (!category || (category.status === 'inactive' && categoryId !== existingCategoryId)) {
+    throw new ProductosServiceError(
+      'Selecciona una categoría activa.',
+      400,
+      { categoryId: 'Selecciona una categoría activa.' },
+    )
+  }
+}
+
 function addHistory(
   history: PriceHistoryRecord[],
   productName: string,
@@ -427,6 +492,7 @@ export async function createProduct(values: ProductFormValues): Promise<ProductR
     const products = readProducts()
     validateDemoProduct(values, products)
     const categories = readCategories()
+    validateDemoCategoryAssignment(values.categoryId, categories)
     const category = categories.find((item) => item.id === values.categoryId)
     const created: ProductRecord = {
       id: `demo-product-${Date.now()}`,
@@ -477,6 +543,7 @@ export async function updateProduct(product: ProductRecord, values: ProductFormV
     const products = readProducts()
     validateDemoProduct(values, products, product.id)
     const categories = readCategories()
+    validateDemoCategoryAssignment(values.categoryId, categories, product.categoryId)
     const category = categories.find((item) => item.id === values.categoryId)
     const updated: ProductRecord = {
       ...product,
