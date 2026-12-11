@@ -1,0 +1,76 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const request = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+}))
+
+vi.mock('../../../shared/services/http', () => ({
+  http: request,
+}))
+
+vi.mock('../demo/isDemoAuthEnabled', () => ({
+  isDemoAuthEnabled: false,
+}))
+
+import { identityApi } from './identityApi'
+
+describe('identity session API', () => {
+  beforeEach(() => {
+    request.get.mockReset()
+    request.post.mockReset()
+  })
+
+  it('loads the current profile and updated modules from the API', async () => {
+    request.get.mockResolvedValueOnce({
+      data: {
+        usuario: {
+          id_usuario: 12,
+          numero_documento: '12345678',
+          nombres: 'María',
+          apellidos: 'Pérez',
+          rol: 'dueno_secundario',
+          tipo_dueno: 'secundario',
+          modulos: ['products', 'users'],
+        },
+        expira_en: '2026-06-01T10:00:00Z',
+      },
+    })
+
+    await expect(identityApi.currentUser('12345678')).resolves.toEqual({
+      usuario: {
+        id: '12',
+        documentNumber: '12345678',
+        name: 'María Pérez',
+        role: 'DUEÑO_SECUNDARIO',
+        enabledModules: ['products', 'users'],
+      },
+      expiresAt: '2026-06-01T10:00:00Z',
+    })
+    expect(request.get).toHaveBeenCalledWith('/auth/me')
+  })
+
+  it('stores the access token returned by the refresh contract', async () => {
+    request.post.mockResolvedValueOnce({
+      data: {
+        access_token: 'fresh-token',
+        expires_at: '2026-06-01T10:00:00Z',
+      },
+    })
+
+    await expect(identityApi.refreshSession()).resolves.toEqual({
+      token: 'fresh-token',
+      expiresAt: '2026-06-01T10:00:00Z',
+    })
+    expect(request.post).toHaveBeenCalledWith('/auth/refresh')
+  })
+
+  it('rejects refresh responses without an access token', async () => {
+    request.post.mockResolvedValueOnce({ data: {} })
+
+    await expect(identityApi.refreshSession()).rejects.toMatchObject({
+      message: 'El servidor no devolvió un token renovado.',
+      status: 500,
+    })
+  })
+})

@@ -1,5 +1,11 @@
 import axios from 'axios'
 
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    mycellRetryAttempt?: boolean
+  }
+}
+
 export const http = axios.create({
   baseURL: import.meta.env.VITE_API_URL ?? '/api',
   headers: { 'Content-Type': 'application/json' },
@@ -38,10 +44,20 @@ function isUserManagementRequest(url?: string) {
     || path.includes('/usuarios/')
 }
 
-function dispatchApiToast(message: string) {
+function dispatchApiToast(message: string, retry?: () => void) {
   window.dispatchEvent(new CustomEvent('mycell:toast', {
-    detail: { message, variant: 'error' },
+    detail: {
+      message,
+      variant: 'error',
+      ...(retry ? { action: { label: 'Reintentar', onClick: retry } } : {}),
+    },
   }))
+}
+
+function shouldShowAccessDenied(url?: string) {
+  const path = url?.split('?')[0].replace(/\/+$/, '') ?? ''
+  return !path.includes('/auth/')
+    && !/(?:^|\/)usuarios\/[^/]+\/modulos$/.test(path)
 }
 
 http.interceptors.request.use((config) => {
@@ -60,9 +76,20 @@ http.interceptors.response.use(
       if (status === 401 && !isLoginRequest(error.config?.url)) {
         window.dispatchEvent(new CustomEvent('mycell:session-expired'))
       } else if (status === 403 && !isProductCostRequest(error.config?.url)) {
-        dispatchApiToast('No tienes permiso para esta acción')
-      } else if (status && status >= 500 && !isProductCostRequest(error.config?.url)) {
-        dispatchApiToast('Ocurrió un error, intenta de nuevo')
+        if (error.config?.method?.toLowerCase() === 'get' && shouldShowAccessDenied(error.config.url)) {
+          window.dispatchEvent(new CustomEvent('mycell:api-access-denied'))
+        } else {
+          dispatchApiToast('No tienes permiso para esta acción')
+        }
+      } else if (status && status >= 500) {
+        const config = error.config
+        const retry = config?.method?.toLowerCase() === 'get'
+          && !config.mycellRetryAttempt
+          ? () => {
+            void http.request({ ...config, mycellRetryAttempt: true })
+          }
+          : undefined
+        dispatchApiToast('Ocurrió un error, intenta de nuevo', retry)
       } else if (
         status && status >= 400
         && !isLoginRequest(error.config?.url)
@@ -84,9 +111,15 @@ http.interceptors.response.use(
       } else if (
         !error.response
         && !isLoginRequest(error.config?.url)
-        && !isProductCostRequest(error.config?.url)
       ) {
-        dispatchApiToast('No fue posible conectar. Intenta de nuevo.')
+        const config = error.config
+        const retry = config?.method?.toLowerCase() === 'get'
+          && !config.mycellRetryAttempt
+          ? () => {
+            void http.request({ ...config, mycellRetryAttempt: true })
+          }
+          : undefined
+        dispatchApiToast('No fue posible conectar. Intenta de nuevo.', retry)
       }
     }
     return Promise.reject(error)

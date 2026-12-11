@@ -12,7 +12,7 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ allowedRoles, requireModule = false }: ProtectedRouteProps) {
-  const { user } = useAuth()
+  const { user, apiAccessDenied, clearApiAccessDenied } = useAuth()
   const location = useLocation()
   const module = requireModule ? getNavigationModuleByPath(location.pathname) : undefined
   const deniedByRole = Boolean(user && !allowedRoles.includes(user.role))
@@ -24,6 +24,10 @@ export function ProtectedRoute({ allowedRoles, requireModule = false }: Protecte
     ? `${location.pathname}:${user.role}:${module?.key ?? ''}`
     : null
   const loggedAttemptRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    clearApiAccessDenied()
+  }, [clearApiAccessDenied, location.pathname])
 
   useEffect(() => {
     if (!deniedAttempt) {
@@ -42,6 +46,7 @@ export function ProtectedRoute({ allowedRoles, requireModule = false }: Protecte
   }, [deniedAttempt, location.pathname, module?.key, user])
 
   if (!user) return <Navigate to={routes.auth.login} replace />
+  if (apiAccessDenied) return <AccessDeniedPage />
   if (denied) return <AccessDeniedPage />
 
   return <Outlet />

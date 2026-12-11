@@ -3,7 +3,6 @@ import { http } from '../../../shared/services/http'
 import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
 import {
   assignDemoManagerToLocal,
-  reconcileDemoLocalManagers,
 } from '../../users/api/demoManagerAssignments'
 import { listManagedUsers, updateDemoManagerStoreAssignment } from '../../users/api/usersService'
 import type {
@@ -287,9 +286,7 @@ function requireDemoLocal(locals: LocalRecord[], id: string) {
 export async function listLocals(): Promise<LocalRecord[]> {
   if (isDemoAuthEnabled) {
     await waitForDemo()
-    const locals = reconcileDemoLocalManagers(readDemoLocals(), await listManagedUsers())
-    writeDemoLocals(locals)
-    return locals
+    return readDemoLocals()
   }
 
   try {

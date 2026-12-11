@@ -42,18 +42,23 @@ function getRequestErrorMessage(error: unknown, fallback: string) {
 
 function LocalesSkeleton() {
   return (
-    <div className="locales-grid" role="status" aria-label="Cargando locales">
-      {Array.from({ length: 2 }, (_, index) => (
-        <div className="local-card locales-skeleton-card" key={index}>
-          <span className="locales-skeleton locales-skeleton-heading" />
-          <span className="locales-skeleton" />
-          <div className="locales-skeleton-stats">
-            <span className="locales-skeleton" />
-            <span className="locales-skeleton" />
+    <div className="locales-list-skeleton" role="status" aria-label="Cargando locales">
+      <div className="locales-table-skeleton">
+        {Array.from({ length: 4 }, (_, index) => (
+          <div className="locales-table-skeleton-row" key={index}>
+            {Array.from({ length: 5 }, (_, cellIndex) => <span className="locales-skeleton" key={cellIndex} />)}
           </div>
-          <span className="locales-skeleton locales-skeleton-actions" />
-        </div>
-      ))}
+        ))}
+      </div>
+      <div className="locales-grid locales-card-skeleton">
+        {Array.from({ length: 2 }, (_, index) => (
+          <div className="local-card locales-skeleton-card" key={index}>
+            <span className="locales-skeleton locales-skeleton-heading" />
+            <span className="locales-skeleton" />
+            <span className="locales-skeleton locales-skeleton-actions" />
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
@@ -87,7 +92,21 @@ export function LocalesListScreen() {
   const { user: actor } = useAuth()
   const { showToast } = useToast()
   const [sellerFilter, setSellerFilter] = useState('all')
-  const { locals, sellers, users, isLoading, error, reload } = useLocales()
+  const {
+    locals,
+    sellers,
+    users,
+    isLoadingLocals,
+    isLoadingSellers,
+    isLoadingUsers,
+    localsError,
+    sellersError,
+    usersError,
+    reloadLocals,
+    reloadSellers,
+    reloadUsers,
+    reload,
+  } = useLocales()
   const [dialogMode, setDialogMode] = useState<DialogMode | null>(null)
   const [selectedLocal, setSelectedLocal] = useState<LocalRecord | undefined>()
   const [selectedSeller, setSelectedSeller] = useState<SellerRecord | undefined>()
@@ -328,15 +347,24 @@ export function LocalesListScreen() {
         </div>
       </header>
 
-      {isLoading
+      {usersError && (
+        <div className="locales-resource-warning" role="alert">
+          <span>{usersError}</span>
+          <button className="button-secondary" type="button" onClick={() => void reloadUsers()}>
+            Reintentar encargados
+          </button>
+        </div>
+      )}
+
+      {isLoadingLocals
         ? <LocalesSkeleton />
-        : error
+        : localsError
           ? (
             <div className="locales-empty-state" role="alert">
               <span className="locales-empty-icon" aria-hidden="true">!</span>
               <h2>No fue posible cargar los locales</h2>
-              <p>{error}</p>
-              <button className="button-primary" type="button" onClick={() => void reload()}>
+              <p>{localsError}</p>
+              <button className="button-primary" type="button" onClick={() => void reloadLocals()}>
                 Reintentar
               </button>
             </div>
@@ -353,7 +381,65 @@ export function LocalesListScreen() {
             </div>
           )
           : (
-            <div className="locales-grid">
+              <>
+              <div className="locales-table-wrap">
+                <table className="locales-table">
+                  <thead>
+                    <tr>
+                      <th>Local</th>
+                      <th>Dirección</th>
+                      <th>Encargado</th>
+                      <th>Estado</th>
+                      <th><span className="sr-only">Acciones</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {locals.map((local) => {
+                      const manager = users.find((candidate) => candidate.id === local.managerId)
+                      const managerName = manager ? getDisplayName(manager) : local.managerName ?? 'Sin encargado'
+                      return (
+                        <tr className={local.status === 'inactive' ? 'is-inactive-row' : ''} key={local.id}>
+                          <td><strong>{local.name}</strong></td>
+                          <td>{local.address}</td>
+                          <td>{managerName}</td>
+                          <td>
+                            <span className={`local-status-badge ${local.status === 'active' ? 'is-active' : 'is-inactive'}`}>
+                              <span aria-hidden="true">●</span>
+                              {local.status === 'active' ? 'Activo' : 'Inactivo'}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="locales-row-actions">
+                              <button
+                                className="button-secondary"
+                                type="button"
+                                onClick={() => openDialog('manager', local)}
+                                disabled={isLoadingUsers || Boolean(usersError)}
+                                title={usersError || (isLoadingUsers ? 'Cargando encargados' : undefined)}
+                              >
+                                {local.managerId || local.managerName ? 'Cambiar encargado' : 'Asignar encargado'}
+                              </button>
+                              <button className="button-secondary" type="button" onClick={() => openDialog('edit-local', local)}>
+                                Editar
+                              </button>
+                              <button
+                                className="button-secondary"
+                                type="button"
+                                onClick={() => void toggleLocalStatus(local)}
+                                disabled={isSaving}
+                              >
+                                {local.status === 'active' ? 'Desactivar' : 'Reactivar'}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="locales-grid">
               {locals.map((local) => {
                 const manager = users.find((candidate) => candidate.id === local.managerId)
                 const managerName = manager ? getDisplayName(manager) : local.managerName ?? 'Sin encargado'
@@ -382,7 +468,13 @@ export function LocalesListScreen() {
                       </div>
                     </div>
                     <footer className="local-card-actions">
-                      <button className="button-secondary" type="button" onClick={() => openDialog('manager', local)}>
+                      <button
+                        className="button-secondary"
+                        type="button"
+                        onClick={() => openDialog('manager', local)}
+                        disabled={isLoadingUsers || Boolean(usersError)}
+                        title={usersError || (isLoadingUsers ? 'Cargando encargados' : undefined)}
+                      >
                         <span aria-hidden="true">♟</span>
                         {local.managerId || local.managerName ? 'Cambiar Encargado' : 'Asignar Encargado'}
                       </button>
@@ -403,6 +495,7 @@ export function LocalesListScreen() {
                 )
               })}
             </div>
+            </>
           )}
 
       <section className="local-sellers-card" aria-labelledby="local-sellers-title">
@@ -420,8 +513,17 @@ export function LocalesListScreen() {
           </label>
         </header>
 
-        {isLoading
+        {isLoadingSellers
           ? <SellerListSkeleton />
+          : sellersError
+            ? (
+              <div className="local-sellers-empty" role="alert">
+                <p>{sellersError}</p>
+                <button className="button-secondary" type="button" onClick={() => void reloadSellers()}>
+                  Reintentar vendedores
+                </button>
+              </div>
+            )
           : visibleSellers.length === 0
             ? (
               <div className="local-sellers-empty">
