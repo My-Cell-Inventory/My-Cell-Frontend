@@ -6,6 +6,7 @@ import { useToast } from '../../../shared/ui/toast/useToast'
 import { useProductos } from '../../productos/hooks/useProductos'
 import type { ProductRecord } from '../../productos/types'
 import { recordDemoAuditEntry } from '../../users/api/usersService'
+import { CsvEntryForm } from '../components/CsvEntryForm'
 import { ManualEntryForm } from '../components/ManualEntryForm'
 import { useInventoryCategories } from '../hooks/useInventoryCategories'
 import { useManualEntry } from '../hooks/useManualEntry'
@@ -13,6 +14,7 @@ import { useProveedores } from '../hooks/useProveedores'
 import type { ManualEntryRequest, ManualLoadRecord } from '../types'
 
 type InventoryTab = 'inventory' | 'register' | 'history'
+type EntryMode = 'manual' | 'csv'
 
 function formatCurrency(value: number) {
   return new Intl.NumberFormat('es-CO', {
@@ -89,6 +91,7 @@ export function ManualEntryScreen() {
   const [tab, setTab] = useState<InventoryTab>(() => (
     searchParams.get('tab') === 'register' ? 'register' : 'inventory'
   ))
+  const [entryMode, setEntryMode] = useState<EntryMode>('manual')
   const [inventorySearch, setInventorySearch] = useState('')
   const [selectedLoad, setSelectedLoad] = useState<ManualLoadRecord>()
 
@@ -428,17 +431,35 @@ export function ManualEntryScreen() {
               </div>
             )
             : (
-              <ManualEntryForm
-                suppliers={suppliers}
-                products={products.filter((product) => product.status === 'active')}
-                categories={categories}
-                locals={locals}
-                selectedLocalId={selectedLocalId}
-                isSubmitting={isSubmitting}
-                onRegister={submitEntry}
-                onRegistered={(load) => void handleRegistered(load)}
-                onCancel={() => setTab('inventory')}
-              />
+              <>
+                {entryMode === 'manual' ? (
+                  <ManualEntryForm
+                    suppliers={suppliers}
+                    products={products.filter((product) => product.status === 'active')}
+                    categories={categories}
+                    locals={locals}
+                    selectedLocalId={selectedLocalId}
+                    isSubmitting={isSubmitting}
+                    onRegister={submitEntry}
+                    onRegistered={(load) => void handleRegistered(load)}
+                    onCancel={() => setTab('inventory')}
+                    onSelectCsv={() => setEntryMode('csv')}
+                  />
+                ) : (
+                  <CsvEntryForm
+                    suppliers={suppliers}
+                    products={products}
+                    categories={categories}
+                    locals={locals}
+                    selectedLocalId={selectedLocalId}
+                    loads={loads}
+                    isSubmitting={isSubmitting}
+                    onRegister={submitEntry}
+                    onRegistered={(load) => void handleRegistered(load)}
+                    onSelectManual={() => setEntryMode('manual')}
+                  />
+                )}
+              </>
             )
         )
       )}

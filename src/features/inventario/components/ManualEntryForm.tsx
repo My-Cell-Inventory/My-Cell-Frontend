@@ -27,6 +27,7 @@ interface ManualEntryFormProps {
   onRegister: (request: ManualEntryRequest) => Promise<ManualLoadRecord>
   onRegistered: (load: ManualLoadRecord) => void
   onCancel: () => void
+  onSelectCsv: () => void
 }
 
 const initialErrors: ManualEntryErrors = { fields: {}, lines: {} }
@@ -55,6 +56,7 @@ export function ManualEntryForm({
   onRegister,
   onRegistered,
   onCancel,
+  onSelectCsv,
 }: ManualEntryFormProps) {
   const { showToast } = useToast()
   const nextLineKey = useRef(2)
@@ -321,6 +323,10 @@ export function ManualEntryForm({
               <div>
                 <h2>Datos del documento del proveedor</h2>
                 <p>La carga se identifica por proveedor y número del documento.</p>
+              </div>
+              <div className="inventory-entry-mode" role="tablist" aria-label="Método de registro de carga">
+                <button className="is-active" type="button" role="tab" aria-selected="true">Manual</button>
+                <button type="button" role="tab" aria-selected="false" onClick={onSelectCsv}>Archivo CSV</button>
               </div>
             </header>
             <div className="manual-entry-document-grid">

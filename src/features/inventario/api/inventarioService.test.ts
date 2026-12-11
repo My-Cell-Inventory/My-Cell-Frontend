@@ -25,6 +25,7 @@ vi.mock('../../productos/api/productosService', () => ({
 
 import {
   InventarioServiceError,
+  downloadLoadTemplate,
   listManualLoads,
   listSuppliers,
   registerManualEntry,
@@ -70,6 +71,29 @@ describe('manual inventory entry API', () => {
       { id: '8', name: 'Distribuidora Móvil Plus' },
     ])
     expect(request.get).toHaveBeenCalledWith('/proveedores')
+  })
+
+  it('downloads the load template as a CSV blob', async () => {
+    const blob = new Blob(['proveedor,descripcion'], { type: 'text/csv' })
+    request.get.mockResolvedValueOnce({ data: blob })
+
+    await expect(downloadLoadTemplate()).resolves.toBe(blob)
+    expect(request.get).toHaveBeenCalledWith('/cargas/plantilla', {
+      responseType: 'blob',
+      mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('reports template download failures for retry UI', async () => {
+    request.get.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 500 },
+    })
+
+    await expect(downloadLoadTemplate()).rejects.toMatchObject({
+      status: 500,
+      message: 'No se pudo descargar la plantilla',
+    })
   })
 
   it('sends the documented carga body and maps the created record', async () => {
@@ -250,6 +274,31 @@ describe('manual inventory entry API', () => {
     })
     expect(productService.createProduct).not.toHaveBeenCalled()
     expect(request.post).not.toHaveBeenCalled()
+  })
+
+  it('does not block a load without a document number on blank-number duplicates', async () => {
+    request.get.mockResolvedValueOnce({
+      data: {
+        cargas: [{
+          id_carga: 31,
+          id_proveedor: 'supplier-8',
+          proveedor: 'Distribuidora Móvil Plus',
+          numero_documento: null,
+          fecha_documento: '2026-12-10',
+          id_local: 'local-2',
+          local: 'Local Centro',
+          lineas: [],
+          total: 0,
+          estado: 'Activa',
+        }],
+      },
+    })
+    request.post.mockResolvedValueOnce({ data: { id_carga: 32 } })
+
+    await expect(registerManualEntry({
+      ...manualEntry,
+      documentNumber: '',
+    })).resolves.toMatchObject({ id: '32', documentNumber: '' })
   })
 
   it('maps duplicate documents to the inline duplicate error', async () => {
