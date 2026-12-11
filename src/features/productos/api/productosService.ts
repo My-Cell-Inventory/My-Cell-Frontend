@@ -769,3 +769,25 @@ export async function updateProductStatus(product: ProductRecord, status: Produc
   }
 }
 
+export async function deleteProduct(product: ProductRecord): Promise<void> {
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    const products = readProducts()
+    const currentProduct = products.find((candidate) => candidate.id === product.id)
+    if (!currentProduct) throw new ProductosServiceError('No se encontró el producto.', 404)
+    if (currentProduct.hasMovements) {
+      throw new ProductosServiceError('El producto tiene movimientos.', 409)
+    }
+    writeProducts(products.filter((candidate) => candidate.id !== product.id))
+    return
+  }
+
+  try {
+    await http.delete(`/productos/${encodeURIComponent(product.id)}`, {
+      mycellSkipGlobalErrorToast: true,
+    })
+  } catch (error) {
+    throw getApiError(error, 'No fue posible eliminar el producto.')
+  }
+}
+

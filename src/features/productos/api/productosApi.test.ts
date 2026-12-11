@@ -1,24 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const request = vi.hoisted(() => vi.fn())
+const request = vi.hoisted(() => ({
+  get: vi.fn(),
+  delete: vi.fn(),
+}))
 
 vi.mock('../../../shared/services/http', () => ({
-  http: { get: request },
+  http: request,
 }))
 
 vi.mock('../../identity/demo/isDemoAuthEnabled', () => ({
   isDemoAuthEnabled: false,
 }))
 
-import { ProductosServiceError, listPendingProducts, listPriceHistory } from './productosService'
+import {
+  deleteProduct,
+  ProductosServiceError,
+  listPendingProducts,
+  listPriceHistory,
+} from './productosService'
 
 describe('product API queries', () => {
   beforeEach(() => {
-    request.mockReset()
+    request.get.mockReset()
+    request.delete.mockReset()
   })
 
   it('requests and maps the selected product history', async () => {
-    request.mockResolvedValueOnce({
+    request.get.mockResolvedValueOnce({
       data: [{
         campo: 'precio_venta',
         valor_anterior: 10000,
@@ -38,11 +47,11 @@ describe('product API queries', () => {
       before: 10000,
       after: 12000,
     }])
-    expect(request).toHaveBeenCalledWith('/productos/producto%201/historial-precios')
+    expect(request.get).toHaveBeenCalledWith('/productos/producto%201/historial-precios')
   })
 
   it('surfaces server errors so the screen can offer a retry', async () => {
-    request.mockRejectedValueOnce({
+    request.get.mockRejectedValueOnce({
       isAxiosError: true,
       response: { status: 500, data: { message: 'Error del servidor' } },
     })
@@ -54,7 +63,7 @@ describe('product API queries', () => {
   })
 
   it('requests pending products for the selected local', async () => {
-    request.mockResolvedValueOnce({
+    request.get.mockResolvedValueOnce({
       data: [
         {
           id_producto: 31,
@@ -88,13 +97,13 @@ describe('product API queries', () => {
     await expect(listPendingProducts('local-7')).resolves.toMatchObject([
       { id: '31', name: 'Producto sin precio', salePrice: null },
     ])
-    expect(request).toHaveBeenCalledWith('/productos', {
+    expect(request.get).toHaveBeenCalledWith('/productos', {
       params: { pendientes: true, local: 'local-7' },
     })
   })
 
   it('surfaces pending-list server errors', async () => {
-    request.mockRejectedValueOnce({
+    request.get.mockRejectedValueOnce({
       isAxiosError: true,
       response: { status: 500, data: { message: 'No se pudo consultar pendientes' } },
     })
@@ -106,7 +115,7 @@ describe('product API queries', () => {
   })
 
   it('rejects malformed history responses', async () => {
-    request.mockResolvedValueOnce({
+    request.get.mockResolvedValueOnce({
       data: [{
         campo: 'existencias',
         valor_anterior: 1,
@@ -117,5 +126,53 @@ describe('product API queries', () => {
     })
 
     await expect(listPriceHistory('producto-1')).rejects.toBeInstanceOf(ProductosServiceError)
+  })
+
+  it('deletes a product through its encoded API resource id', async () => {
+    request.delete.mockResolvedValueOnce({ status: 200 })
+
+    await expect(deleteProduct({
+      id: 'product 1',
+      name: 'Producto 1',
+      categoryId: 'category-1',
+      categoryName: 'Accesorios',
+      averageCost: 0,
+      margin: null,
+      salePrice: null,
+      minimumStock: 0,
+      warrantyDays: 0,
+      stockTotal: 0,
+      status: 'active',
+      hasMovements: false,
+    })).resolves.toBeUndefined()
+
+    expect(request.delete).toHaveBeenCalledWith('/productos/product%201', {
+      mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('preserves the API conflict when the product has movements', async () => {
+    request.delete.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 409, data: { message: 'El producto tiene movimientos' } },
+    })
+
+    await expect(deleteProduct({
+      id: 'product-1',
+      name: 'Producto 1',
+      categoryId: 'category-1',
+      categoryName: 'Accesorios',
+      averageCost: 0,
+      margin: null,
+      salePrice: null,
+      minimumStock: 0,
+      warrantyDays: 0,
+      stockTotal: 0,
+      status: 'active',
+      hasMovements: true,
+    })).rejects.toMatchObject({
+      status: 409,
+      message: 'El producto tiene movimientos',
+    })
   })
 })

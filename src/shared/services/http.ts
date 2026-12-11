@@ -3,6 +3,7 @@ import axios from 'axios'
 declare module 'axios' {
   interface AxiosRequestConfig {
     mycellRetryAttempt?: boolean
+    mycellSkipGlobalErrorToast?: boolean
   }
 }
 
@@ -83,13 +84,16 @@ http.interceptors.response.use(
         }
       } else if (status && status >= 500) {
         const config = error.config
-        const retry = config?.method?.toLowerCase() === 'get'
+        const retry = !config?.mycellSkipGlobalErrorToast
+          && config?.method?.toLowerCase() === 'get'
           && !config.mycellRetryAttempt
           ? () => {
             void http.request({ ...config, mycellRetryAttempt: true })
           }
           : undefined
-        dispatchApiToast('Ocurrió un error, intenta de nuevo', retry)
+        if (!config?.mycellSkipGlobalErrorToast) {
+          dispatchApiToast('Ocurrió un error, intenta de nuevo', retry)
+        }
       } else if (
         status && status >= 400
         && !isLoginRequest(error.config?.url)
@@ -113,13 +117,16 @@ http.interceptors.response.use(
         && !isLoginRequest(error.config?.url)
       ) {
         const config = error.config
-        const retry = config?.method?.toLowerCase() === 'get'
+        const retry = !config?.mycellSkipGlobalErrorToast
+          && config?.method?.toLowerCase() === 'get'
           && !config.mycellRetryAttempt
           ? () => {
             void http.request({ ...config, mycellRetryAttempt: true })
           }
           : undefined
-        dispatchApiToast('No fue posible conectar. Intenta de nuevo.', retry)
+        if (!config?.mycellSkipGlobalErrorToast) {
+          dispatchApiToast('No fue posible conectar. Intenta de nuevo.', retry)
+        }
       }
     }
     return Promise.reject(error)

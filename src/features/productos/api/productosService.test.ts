@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createCategory,
   createProduct,
+  deleteProduct,
   deleteCategory,
   getProductCost,
   listCategories,
@@ -250,5 +251,30 @@ describe('productos service', () => {
 
     const inactive = await updateProductStatus(updated, 'inactive')
     expect(inactive.status).toBe('inactive')
+  })
+
+  it('deletes products without movements and blocks products with movements', async () => {
+    const created = await createProduct({
+      name: 'Producto sin movimientos',
+      categoryId: 'cat-fundas',
+      margin: 100,
+      salePrice: null,
+      minimumStock: 0,
+      warrantyDays: 0,
+    })
+
+    await expect(deleteProduct(created)).resolves.toBeUndefined()
+    await expect(listProducts()).resolves.not.toContainEqual(
+      expect.objectContaining({ id: created.id }),
+    )
+
+    const products = await listProducts()
+    const productWithMovements = products.find((product) => product.hasMovements)
+    if (!productWithMovements) throw new Error('Expected seeded product with movements')
+
+    await expect(deleteProduct(productWithMovements)).rejects.toMatchObject({
+      status: 409,
+      message: 'El producto tiene movimientos.',
+    })
   })
 })
