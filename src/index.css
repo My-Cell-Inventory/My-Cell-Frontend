@@ -5727,6 +5727,101 @@ input:focus-visible {
   display: none;
 }
 
+.inventory-csv-confirm-error,
+.inventory-csv-confirm-instructions {
+  margin: 0 18px 10px;
+}
+
+.inventory-csv-confirm-instructions {
+  padding: 10px 12px;
+  border: 1px solid var(--color-warning);
+  border-radius: 9px;
+  color: var(--color-warning);
+  background: var(--color-warning-bg);
+  font-size: 11px;
+}
+
+.inventory-csv-preview-sections {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0 18px 14px;
+}
+
+.inventory-csv-preview-section {
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+}
+
+.inventory-csv-preview-section summary {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  color: var(--color-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.inventory-csv-preview-section summary strong {
+  display: grid;
+  min-width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 999px;
+  color: #fff;
+  background: #2563eb;
+  font-size: 10px;
+}
+
+.inventory-csv-preview-section.is-new summary strong {
+  background: var(--color-warning);
+}
+
+.inventory-csv-preview-section.is-errors summary strong {
+  background: var(--color-error);
+}
+
+.inventory-csv-preview-section ul {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0 12px 12px;
+  list-style: none;
+}
+
+.inventory-csv-preview-section li {
+  display: grid;
+  gap: 3px;
+  padding: 8px;
+  border-radius: 8px;
+  color: var(--color-muted);
+  background: var(--color-page);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.inventory-csv-preview-section li strong {
+  color: var(--color-text);
+  font-size: 11px;
+}
+
+.inventory-csv-preview-section.is-errors li {
+  color: var(--color-error);
+}
+
+.inventory-csv-preview-section > p {
+  margin: 0;
+  padding: 0 12px 12px;
+  color: var(--color-muted);
+  font-size: 10px;
+}
+
 .inventory-csv-form .manual-entry-actions {
   margin-top: 2px;
 }
@@ -5809,6 +5904,18 @@ input:focus-visible {
     display: grid;
     gap: 9px;
     padding: 12px 14px;
+  }
+
+  .inventory-csv-preview-sections {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding: 0 14px 12px;
+  }
+
+  .inventory-csv-confirm-error,
+  .inventory-csv-confirm-instructions {
+    margin-right: 14px;
+    margin-left: 14px;
   }
 
   .inventory-csv-grid {

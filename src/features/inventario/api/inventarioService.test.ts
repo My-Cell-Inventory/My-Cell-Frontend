@@ -24,6 +24,7 @@ vi.mock('../../productos/api/productosService', () => ({
 }))
 
 import {
+  confirmCsvLoad,
   InventarioServiceError,
   downloadLoadTemplate,
   listManualLoads,
@@ -147,6 +148,41 @@ describe('manual inventory entry API', () => {
     await expect(
       uploadCsvPreview(new File(['data'], 'carga.csv'), 'local-2'),
     ).rejects.toMatchObject<Partial<InventarioServiceError>>({ status, message })
+  })
+
+  it('confirms a preview with the documented body and returns 201 load data', async () => {
+    request.post.mockResolvedValueOnce({ data: { id_carga: 77 } })
+
+    await expect(confirmCsvLoad(manualEntry, 'preview-token-123')).resolves.toMatchObject({
+      id: '77',
+      localId: 'local-2',
+      totalCost: 13500,
+    })
+    expect(request.post).toHaveBeenCalledWith('/cargas/confirm', {
+      id_local: 'local-2',
+      file_token: 'preview-token-123',
+      lineas: [{
+        id_producto: 'product-4',
+        cantidad: 3,
+        costo_unitario: 4500,
+      }],
+    }, { mycellSkipGlobalErrorToast: true })
+  })
+
+  it.each([
+    [400, 'Corrige los errores resaltados en las filas antes de confirmar.'],
+    [409, 'Esta carga ya fue registrada.'],
+    [500, 'No fue posible registrar la carga.'],
+  ])('maps confirm CSV HTTP %i', async (status, message) => {
+    request.post.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status },
+    })
+
+    await expect(confirmCsvLoad(manualEntry, 'preview-token')).rejects.toMatchObject({
+      status,
+      message,
+    })
   })
 
   it('rejects CSV uploads without a destination local', async () => {
