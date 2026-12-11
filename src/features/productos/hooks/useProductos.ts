@@ -9,51 +9,91 @@ export function useProductos(
   const includeCategories = options.includeCategories ?? true
   const [products, setProducts] = useState<ProductRecord[]>([])
   const [categories, setCategories] = useState<ProductCategory[]>([])
-  const [isLoading, setIsLoading] = useState(true)
+  const [isLoadingProducts, setIsLoadingProducts] = useState(true)
+  const [isLoadingCategories, setIsLoadingCategories] = useState(includeCategories)
   const [loadedLocalId, setLoadedLocalId] = useState<string>()
-  const [error, setError] = useState<string>()
+  const [productsError, setProductsError] = useState<string>()
+  const [categoriesError, setCategoriesError] = useState<string>()
+
+  const reloadProducts = useCallback(async () => {
+    setIsLoadingProducts(true)
+    setProductsError(undefined)
+    try {
+      setProducts(await listProducts(localId))
+    } catch (requestError) {
+      setProductsError(requestError instanceof Error ? requestError.message : 'No fue posible cargar el catálogo.')
+    } finally {
+      setIsLoadingProducts(false)
+      setLoadedLocalId(localId)
+    }
+  }, [localId])
+
+  const reloadCategories = useCallback(async () => {
+    if (!includeCategories) return
+    setIsLoadingCategories(true)
+    setCategoriesError(undefined)
+    try {
+      setCategories(await listCategories())
+    } catch (requestError) {
+      setCategoriesError(requestError instanceof Error ? requestError.message : 'No fue posible cargar las categorías.')
+    } finally {
+      setIsLoadingCategories(false)
+    }
+  }, [includeCategories])
 
   const reload = useCallback(async () => {
-    setIsLoading(true)
-    setError(undefined)
-    try {
-      const [nextProducts, nextCategories] = await Promise.all([
-        listProducts(localId),
-        includeCategories ? listCategories() : Promise.resolve([]),
-      ])
-      setProducts(nextProducts)
-      setCategories(nextCategories)
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'No fue posible cargar el catálogo.')
-    } finally {
-      setIsLoading(false)
-    }
-  }, [includeCategories, localId])
+    await Promise.all([reloadProducts(), reloadCategories()])
+  }, [reloadCategories, reloadProducts])
 
   useEffect(() => {
     let active = true
-    Promise.all([
-      listProducts(localId),
-      includeCategories ? listCategories() : Promise.resolve([]),
-    ]).then(([loadedProducts, loadedCategories]) => {
-      if (!active) return
-      setProducts(loadedProducts)
-      setCategories(loadedCategories)
-      setError(undefined)
+    void listProducts(localId).then((loadedProducts) => {
+      if (active) setProducts(loadedProducts)
     }).catch((requestError: unknown) => {
       if (active) {
-        setError(requestError instanceof Error ? requestError.message : 'No fue posible cargar el catálogo.')
+        setProductsError(requestError instanceof Error ? requestError.message : 'No fue posible cargar el catálogo.')
       }
     }).finally(() => {
       if (active) {
-        setIsLoading(false)
+        setIsLoadingProducts(false)
         setLoadedLocalId(localId)
       }
     })
+
+    if (includeCategories) {
+      void listCategories().then((loadedCategories) => {
+        if (active) setCategories(loadedCategories)
+      }).catch((requestError: unknown) => {
+        if (active) {
+          setCategoriesError(requestError instanceof Error ? requestError.message : 'No fue posible cargar las categorías.')
+        }
+      }).finally(() => {
+        if (active) setIsLoadingCategories(false)
+      })
+    } else {
+      void Promise.resolve().then(() => {
+        if (active) {
+          setCategories([])
+          setCategoriesError(undefined)
+          setIsLoadingCategories(false)
+        }
+      })
+    }
     return () => {
       active = false
     }
   }, [includeCategories, localId])
 
-  return { products, categories, isLoading: isLoading || loadedLocalId !== localId, error, reload }
+  return {
+    products,
+    categories,
+    isLoading: isLoadingProducts || isLoadingCategories || loadedLocalId !== localId,
+    isLoadingProducts,
+    isLoadingCategories,
+    error: productsError,
+    categoriesError,
+    reload,
+    reloadProducts,
+    reloadCategories,
+  }
 }

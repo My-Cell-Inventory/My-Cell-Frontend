@@ -6,7 +6,6 @@ import { recordDemoAuditEntry } from '../../users/api/usersService'
 import {
   createCategory,
   createProduct,
-  deleteCategory,
   ProductosServiceError,
   updateCategory,
   updateCategoryStatus,
@@ -55,7 +54,16 @@ export function ProductsScreen() {
   const { showToast } = useToast()
   const { locals, selectedLocalId } = useLocalSelection()
   const selectedLocalName = locals.find((local) => local.id === selectedLocalId)?.name
-  const { products, categories, isLoading, error, reload } = useProductos(selectedLocalId)
+  const {
+    products,
+    categories,
+    isLoadingProducts,
+    isLoadingCategories,
+    error,
+    categoriesError,
+    reload,
+    reloadCategories,
+  } = useProductos(selectedLocalId)
   const [tab, setTab] = useState<CatalogTab>('catalog')
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
@@ -64,7 +72,6 @@ export function ProductsScreen() {
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [statusProduct, setStatusProduct] = useState<ProductRecord>()
   const [selectedCategory, setSelectedCategory] = useState<ProductCategory>()
-  const [categoryToDelete, setCategoryToDelete] = useState<ProductCategory>()
   const [isCategoryFormOpen, setIsCategoryFormOpen] = useState(false)
   const [categorySaveError, setCategorySaveError] = useState<{
     message: string
@@ -120,7 +127,7 @@ export function ProductsScreen() {
         action: 'Productos',
         detail: `${selectedProduct ? 'Editó' : 'Creó'} el producto ${saved.name}${saved.salePrice === null ? ' como pendiente' : ''}`,
       })
-      showToast(saved.salePrice === null ? `${saved.name} guardado como pendiente de completar` : 'Producto guardado', saved.salePrice === null ? 'error' : 'success')
+      showToast(saved.salePrice === null ? `${saved.name} guardado como pendiente de completar` : 'Producto guardado', 'success')
       closeForm()
       await reload()
     } catch (requestError) {
@@ -260,24 +267,6 @@ export function ProductsScreen() {
     }
   }
 
-  const removeCategory = async () => {
-    if (!categoryToDelete) return
-    const assignedCount = products.filter((product) => product.categoryId === categoryToDelete.id).length
-    setIsSaving(true)
-    try {
-      await deleteCategory(categoryToDelete.id, assignedCount)
-      showToast('Categoría eliminada', 'success')
-      setCategoryToDelete(undefined)
-      await reload()
-    } catch (requestError) {
-      showToast(requestError instanceof ProductosServiceError
-        ? requestError.message
-        : 'No fue posible eliminar la categoría.', 'error')
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
   const productState = (product: ProductRecord) => {
     if (product.status === 'inactive') return { label: 'Inactivo', className: 'is-inactive' }
     if (product.salePrice === null) return { label: 'Pendiente', className: 'is-pending' }
@@ -319,10 +308,16 @@ export function ProductsScreen() {
         )}
       </nav>
 
-      {isLoading ? <ProductsSkeleton loadingCategories={tab === 'categories'} /> : error ? (
+      {(tab === 'categories' ? isLoadingCategories : isLoadingProducts) ? <ProductsSkeleton loadingCategories={tab === 'categories'} /> : (tab === 'categories' ? categoriesError : error) ? (
         <div className="products-empty-state">
-          <p>{error}</p>
-          <button className="button-secondary" type="button" onClick={() => void reload()}>Reintentar</button>
+          <p>{tab === 'categories' ? categoriesError : error}</p>
+          <button
+            className="button-secondary"
+            type="button"
+            onClick={() => void (tab === 'categories' ? reloadCategories() : reload())}
+          >
+            Reintentar
+          </button>
         </div>
       ) : tab === 'catalog' ? (
         <>
@@ -358,8 +353,8 @@ export function ProductsScreen() {
                     <tr>
                       <th>Producto</th>
                       <th>Categoría</th>
-                      <th>Costo prom.</th>
-                      <th>Margen</th>
+                      {isOwner && <th>Costo prom.</th>}
+                      {isOwner && <th>Margen</th>}
                       <th>Precio venta</th>
                       <th>{selectedLocalName ? `Stock · ${selectedLocalName}` : 'Stock total'}</th>
                       <th>Garantía</th>
@@ -378,8 +373,8 @@ export function ProductsScreen() {
                         <tr key={product.id} className={product.status === 'inactive' ? 'is-inactive-row' : ''}>
                           <td><strong>{product.name}</strong></td>
                           <td>{product.categoryName || 'Sin categoría'}</td>
-                          <td>{product.averageCost ? formatCurrency(product.averageCost) : '—'}</td>
-                          <td>{product.margin === null ? '—' : `${product.margin} %`}</td>
+                          {isOwner && <td>{product.averageCost ? formatCurrency(product.averageCost) : '—'}</td>}
+                          {isOwner && <td>{product.margin === null ? '—' : `${product.margin} %`}</td>}
                           <td className={product.salePrice === null ? 'is-pending-price' : ''}>{formatCurrency(product.salePrice)}</td>
                           <td>
                             <span
@@ -439,7 +434,7 @@ export function ProductsScreen() {
                             {isLowStock && <span className="product-stock-low-indicator" aria-label={`Bajo mínimo: ${product.minimumStock}`}> ↓</span>}
                           </dd>
                         </div>
-                        <div><dt>Margen</dt><dd>{product.margin === null ? '—' : `${product.margin} %`}</dd></div>
+                        {isOwner && <div><dt>Margen</dt><dd>{product.margin === null ? '—' : `${product.margin} %`}</dd></div>}
                         <div><dt>Garantía</dt><dd>{product.warrantyDays} días</dd></div>
                       </dl>
                       {isOwner && (
@@ -543,21 +538,7 @@ export function ProductsScreen() {
                               >
                                 {category.status === 'active' ? 'Desactivar' : 'Reactivar'}
                               </button>
-                              <button
-                                className="button-secondary"
-                                type="button"
-                                onClick={() => setCategoryToDelete(category)}
-                                disabled={count > 0 || isSaving}
-                                title={count > 0 ? 'Reasigna primero los productos de esta categoría' : 'Eliminar categoría'}
-                              >
-                                Eliminar
-                              </button>
                             </div>
-                            {count > 0 && (
-                              <small className="products-category-note">
-                                Reasigna sus {count} {count === 1 ? 'producto' : 'productos'} antes de eliminarla.
-                              </small>
-                            )}
                           </td>
                         </tr>
                       )
@@ -602,21 +583,7 @@ export function ProductsScreen() {
                         >
                           {category.status === 'active' ? 'Desactivar' : 'Reactivar'}
                         </button>
-                        <button
-                          className="button-secondary"
-                          type="button"
-                          onClick={() => setCategoryToDelete(category)}
-                          disabled={count > 0 || isSaving}
-                          title={count > 0 ? 'Reasigna primero los productos de esta categoría' : 'Eliminar categoría'}
-                        >
-                          Eliminar
-                        </button>
                       </div>
-                      {count > 0 && (
-                        <small className="products-category-note">
-                          Reasigna los productos antes de eliminarla.
-                        </small>
-                      )}
                     </article>
                   )
                 })}
@@ -662,28 +629,6 @@ export function ProductsScreen() {
           }}
           onSubmit={(values) => void saveCategory(values)}
         />
-      )}
-
-      {categoryToDelete && (
-        <div className="users-dialog-backdrop" onMouseDown={(event) => {
-          if (event.target === event.currentTarget && !isSaving) setCategoryToDelete(undefined)
-        }}>
-          <section className="users-dialog user-status-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="category-delete-title">
-            <header className="users-dialog-header">
-              <h2 id="category-delete-title">Eliminar categoría</h2>
-              <button className="users-dialog-close" type="button" aria-label="Cerrar" onClick={() => setCategoryToDelete(undefined)} disabled={isSaving}>×</button>
-            </header>
-            <div className="users-dialog-form">
-              <p className="users-dialog-intro">¿Eliminar la categoría «{categoryToDelete.name}»?</p>
-              <footer className="users-dialog-actions">
-                <button className="button-secondary" type="button" onClick={() => setCategoryToDelete(undefined)} disabled={isSaving}>Cancelar</button>
-                <button className="button-danger" type="button" onClick={() => void removeCategory()} disabled={isSaving}>
-                  {isSaving ? <><span className="spinner" aria-hidden="true" /> Eliminando…</> : 'Eliminar'}
-                </button>
-              </footer>
-            </div>
-          </section>
-        </div>
       )}
 
       {statusProduct && (

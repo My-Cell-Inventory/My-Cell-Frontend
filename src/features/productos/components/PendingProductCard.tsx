@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { ProductCategory, ProductRecord } from '../types'
+import { calculateSuggestedPrice } from '../utils/suggestedPrice'
 
 interface PendingProductCardProps {
   product: ProductRecord
@@ -20,26 +21,19 @@ export function PendingProductCard({
   const initialMargin = product.margin ?? initialCategory?.defaultMargin ?? 100
   const [categoryId, setCategoryId] = useState(product.categoryId)
   const [margin, setMargin] = useState<number | null>(initialMargin)
-  const initialSuggestedPrice = product.averageCost
-    ? Math.round(product.averageCost * (1 + initialMargin / 100) / 100) * 100
-    : null
-  const [salePrice, setSalePrice] = useState<number | null>(product.salePrice ?? initialSuggestedPrice)
-  const [hasManualPrice, setHasManualPrice] = useState(false)
+  const [salePrice, setSalePrice] = useState<number | null>(product.salePrice)
   const [error, setError] = useState('')
 
-  const suggestedPrice = useMemo(() => {
-    if (!product.averageCost || margin === null) return null
-    return Math.round(product.averageCost * (1 + margin / 100) / 100) * 100
-  }, [margin, product.averageCost])
+  const suggestedPrice = useMemo(
+    () => calculateSuggestedPrice(product.averageCost, margin),
+    [margin, product.averageCost],
+  )
 
   const handleCategoryChange = (nextCategoryId: string) => {
     setCategoryId(nextCategoryId)
     const category = categories.find((item) => item.id === nextCategoryId)
     const nextMargin = category?.defaultMargin ?? 100
     setMargin(nextMargin)
-    if (!hasManualPrice && product.averageCost) {
-      setSalePrice(Math.round(product.averageCost * (1 + nextMargin / 100) / 100) * 100)
-    }
     setError('')
   }
 
@@ -96,9 +90,6 @@ export function PendingProductCard({
             onChange={(event) => {
               const nextMargin = event.target.value === '' ? null : Number(event.target.value)
               setMargin(nextMargin)
-              if (!hasManualPrice && product.averageCost && nextMargin !== null) {
-                setSalePrice(Math.round(product.averageCost * (1 + nextMargin / 100) / 100) * 100)
-              }
               setError('')
             }}
             disabled={isSaving}
@@ -114,7 +105,6 @@ export function PendingProductCard({
             value={salePrice ?? ''}
             onChange={(event) => {
               setSalePrice(event.target.value === '' ? null : Number(event.target.value))
-              setHasManualPrice(true)
               setError('')
             }}
             placeholder="Ingresa el precio"
@@ -128,7 +118,6 @@ export function PendingProductCard({
                 className="product-use-suggested"
                 onClick={() => {
                   setSalePrice(suggestedPrice)
-                  setHasManualPrice(false)
                   setError('')
                 }}
                 disabled={isSaving}
