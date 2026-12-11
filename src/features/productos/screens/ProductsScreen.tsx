@@ -14,6 +14,7 @@ import {
   updateProductStatus,
 } from '../api/productosService'
 import { CategoryFormDialog } from '../components/CategoryFormDialog'
+import { DeleteProductAction } from '../components/DeleteProductAction'
 import { PriceHistory } from '../components/PriceHistory'
 import { ProductFormDialog } from '../components/ProductFormDialog'
 import { PendingProductsScreen } from './PendingProductsScreen'
@@ -163,6 +164,17 @@ export function ProductsScreen() {
     } finally {
       setIsSaving(false)
     }
+  }
+
+  const handleProductDeleted = async (product: ProductRecord) => {
+    await recordDemoAuditEntry({
+      userName: actor.name,
+      userRole: actor.role,
+      store: 'Todos los locales',
+      action: 'Productos',
+      detail: `Eliminó el producto ${product.name}`,
+    })
+    await reload()
   }
 
   const completePendingProduct = async (
@@ -387,6 +399,11 @@ export function ProductsScreen() {
                                 <button className="button-secondary" type="button" onClick={() => setStatusProduct(product)}>
                                   {product.status === 'active' ? 'Desactivar' : 'Reactivar'}
                                 </button>
+                                <DeleteProductAction
+                                  product={product}
+                                  onDeleted={handleProductDeleted}
+                                  onDeactivate={setStatusProduct}
+                                />
                               </div>
                             </td>
                           )}
@@ -431,6 +448,11 @@ export function ProductsScreen() {
                           <button className="button-secondary" type="button" onClick={() => setStatusProduct(product)}>
                             {product.status === 'active' ? 'Desactivar' : 'Reactivar'}
                           </button>
+                          <DeleteProductAction
+                            product={product}
+                            onDeleted={handleProductDeleted}
+                            onDeactivate={setStatusProduct}
+                          />
                         </footer>
                       )}
                     </article>
