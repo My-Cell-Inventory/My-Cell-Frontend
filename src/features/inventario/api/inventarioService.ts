@@ -22,6 +22,10 @@ const demoSuppliers: SupplierRecord[] = [
 ]
 const suppliersStorageKey = 'mycell_demo_suppliers'
 const loadsStorageKey = 'mycell_demo_inventory_loads'
+const demoLoadTemplate = [
+  'proveedor,numero_documento,fecha_documento,descripcion,cantidad,costo_unitario,categoria',
+  'ProvX,REM-001,2026-11-26,Funda iPhone 14 negra,50,4500,Fundas',
+].join('\r\n')
 
 interface ApiSupplier {
   id_proveedor: number | string
@@ -276,6 +280,28 @@ export async function listManualLoads(): Promise<ManualLoadRecord[]> {
       )
     }
     throw new InventarioServiceError('No fue posible cargar el historial de cargas.', 500)
+  }
+}
+
+export async function downloadLoadTemplate(): Promise<Blob> {
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    return new Blob([`\uFEFF${demoLoadTemplate}\r\n`], { type: 'text/csv;charset=utf-8' })
+  }
+
+  try {
+    const { data } = await http.get<Blob>('/cargas/plantilla', {
+      responseType: 'blob',
+      mycellSkipGlobalErrorToast: true,
+    })
+    if (!(data instanceof Blob) || data.size === 0) {
+      throw new InventarioServiceError('No se pudo descargar la plantilla', 500)
+    }
+    return data
+  } catch (error) {
+    if (error instanceof InventarioServiceError) throw error
+    const status = axios.isAxiosError(error) ? error.response?.status ?? 500 : 500
+    throw new InventarioServiceError('No se pudo descargar la plantilla', status)
   }
 }
 
@@ -590,7 +616,7 @@ export async function registerManualEntry(
     await waitForDemo()
     const resolvedSupplierRequest = await resolveSupplier(request)
     const loads = readDemoLoads()
-    if (loads.some((load) => (
+    if (resolvedSupplierRequest.documentNumber.trim() && loads.some((load) => (
       load.supplierId === resolvedSupplierRequest.supplierId
       && normalizeProductName(load.documentNumber) === normalizeProductName(resolvedSupplierRequest.documentNumber)
     ))) {
@@ -616,7 +642,7 @@ export async function registerManualEntry(
 
   const resolvedSupplierRequest = await resolveSupplier(request)
   const existingLoads = await listManualLoads()
-  const duplicate = existingLoads.find((load) => (
+  const duplicate = resolvedSupplierRequest.documentNumber.trim() && existingLoads.find((load) => (
     load.status !== 'cancelled'
     && load.supplierId === resolvedSupplierRequest.supplierId
     && normalizeProductName(load.documentNumber) === normalizeProductName(resolvedSupplierRequest.documentNumber)
