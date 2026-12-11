@@ -96,6 +96,7 @@ http.interceptors.response.use(
         }
       } else if (
         status && status >= 400
+        && !error.config?.mycellSkipGlobalErrorToast
         && !isLoginRequest(error.config?.url)
         && !isProductCostRequest(error.config?.url)
         && !(

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { LoginScreen } from '../../features/identity'
 import { routes } from '../../shared/constants/routes'
@@ -11,6 +12,10 @@ import { UsersPermissionsScreen } from '../../features/users/screens/UsersPermis
 import { AuditLogScreen } from '../../features/audit/screens/AuditLogScreen'
 import { LocalesListScreen } from '../../features/locales/screens/LocalesListScreen'
 import { ProductsScreen } from '../../features/productos/screens/ProductsScreen'
+
+const ManualEntryScreen = lazy(() => import(
+  '../../features/inventario/screens/ManualEntryScreen'
+).then((module) => ({ default: module.ManualEntryScreen })))
 
 const ownerRoles: readonly AuthRole[] = ['DUEÑO_PRINCIPAL', 'DUEÑO_SECUNDARIO']
 const managerRoles: readonly AuthRole[] = ['ENCARGADO']
@@ -36,6 +41,14 @@ export function AppRoutes() {
             <Route
               path={routes.owner.modules.catalog}
               element={<ProductsScreen />}
+            />
+            <Route
+              path={routes.owner.modules.inventory}
+              element={(
+                <Suspense fallback={<div className="inventory-loading-fallback" role="status">Cargando inventario…</div>}>
+                  <ManualEntryScreen />
+                </Suspense>
+              )}
             />
             <Route
               path={routes.owner.userModules}

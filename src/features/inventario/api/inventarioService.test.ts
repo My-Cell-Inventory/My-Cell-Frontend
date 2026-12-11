@@ -1,0 +1,291 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const request = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+}))
+
+const productService = vi.hoisted(() => ({
+  applyDemoStockEntry: vi.fn(),
+  createProduct: vi.fn(),
+  listProducts: vi.fn(),
+}))
+
+vi.mock('../../../shared/services/http', () => ({
+  http: request,
+}))
+
+vi.mock('../../identity/demo/isDemoAuthEnabled', () => ({
+  isDemoAuthEnabled: false,
+}))
+
+vi.mock('../../productos/api/productosService', () => ({
+  ...productService,
+}))
+
+import {
+  InventarioServiceError,
+  listManualLoads,
+  listSuppliers,
+  registerManualEntry,
+} from './inventarioService'
+
+const manualEntry = {
+  supplierId: 'supplier-8',
+  supplierName: 'Distribuidora Móvil Plus',
+  documentNumber: 'REM-2318',
+  documentDate: '2026-12-11',
+  localId: 'local-2',
+  localName: 'Local Centro',
+  lines: [{
+    productId: 'product-4',
+    categoryId: 'category-2',
+    productName: 'Funda iPhone',
+    categoryName: 'Fundas',
+    quantity: 3,
+    unitCost: 4500,
+  }],
+}
+
+describe('manual inventory entry API', () => {
+  beforeEach(() => {
+    request.get.mockReset()
+    request.post.mockReset()
+    productService.applyDemoStockEntry.mockReset()
+    productService.createProduct.mockReset()
+    productService.listProducts.mockReset()
+  })
+
+  it('loads active suppliers using their API ids', async () => {
+    request.get.mockResolvedValueOnce({
+      data: {
+        proveedores: [
+          { id_proveedor: 8, nombre: 'Distribuidora Móvil Plus', activo: true },
+          { id_proveedor: 9, nombre: 'Proveedor inactivo', activo: false },
+        ],
+      },
+    })
+
+    await expect(listSuppliers()).resolves.toEqual([
+      { id: '8', name: 'Distribuidora Móvil Plus' },
+    ])
+    expect(request.get).toHaveBeenCalledWith('/proveedores')
+  })
+
+  it('sends the documented carga body and maps the created record', async () => {
+    request.get.mockResolvedValueOnce({ data: { cargas: [] } })
+    request.post.mockResolvedValueOnce({ data: { id_carga: 27 } })
+
+    await expect(registerManualEntry(manualEntry)).resolves.toMatchObject({
+      id: '27',
+      supplierName: 'Distribuidora Móvil Plus',
+      totalCost: 13500,
+    })
+    expect(request.post).toHaveBeenCalledWith('/cargas', {
+      id_proveedor: 'supplier-8',
+      numero_documento: 'REM-2318',
+      fecha_documento: '2026-12-11',
+      id_local: 'local-2',
+      lineas: [{
+        id_producto: 'product-4',
+        cantidad: 3,
+        costo_unitario: 4500,
+      }],
+    }, { mycellSkipGlobalErrorToast: true })
+  })
+
+  it('creates a typed supplier before registering the carga', async () => {
+    request.get
+      .mockResolvedValueOnce({ data: { proveedores: [] } })
+      .mockResolvedValueOnce({ data: { cargas: [] } })
+    request.post
+      .mockResolvedValueOnce({ data: { id_proveedor: 42, nombre: 'Proveedor Nuevo' } })
+      .mockResolvedValueOnce({ data: { id_carga: 29 } })
+
+    await expect(registerManualEntry({
+      ...manualEntry,
+      supplierId: '',
+      supplierName: '  Proveedor Nuevo ',
+    })).resolves.toMatchObject({
+      supplierId: '42',
+      supplierName: 'Proveedor Nuevo',
+      id: '29',
+    })
+
+    expect(request.post).toHaveBeenNthCalledWith(1, '/proveedores', {
+      nombre: 'Proveedor Nuevo',
+    }, { mycellSkipGlobalErrorToast: true })
+    expect(request.post).toHaveBeenNthCalledWith(2, '/cargas', expect.objectContaining({
+      id_proveedor: '42',
+    }), { mycellSkipGlobalErrorToast: true })
+  })
+
+  it('reuses a registered supplier when its typed name matches ignoring accents and case', async () => {
+    request.get
+      .mockResolvedValueOnce({
+        data: { proveedores: [{ id_proveedor: 8, nombre: 'Distribuidora Móvil Plus', activo: true }] },
+      })
+      .mockResolvedValueOnce({ data: { cargas: [] } })
+    request.post.mockResolvedValueOnce({ data: { id_carga: 30 } })
+
+    await expect(registerManualEntry({
+      ...manualEntry,
+      supplierId: '',
+      supplierName: '  distribuidora movil plus ',
+    })).resolves.toMatchObject({
+      supplierId: '8',
+      supplierName: 'Distribuidora Móvil Plus',
+    })
+
+    expect(request.post).toHaveBeenCalledTimes(1)
+    expect(request.post).toHaveBeenCalledWith('/cargas', expect.objectContaining({
+      id_proveedor: '8',
+    }), { mycellSkipGlobalErrorToast: true })
+  })
+
+  it('creates new pending products before submitting their load lines', async () => {
+    request.get.mockResolvedValueOnce({ data: { cargas: [] } })
+    productService.listProducts.mockResolvedValue([])
+    productService.createProduct.mockResolvedValue({
+      id: 'product-new-9',
+      name: 'Funda iPhone 15 azul',
+      categoryId: 'category-2',
+      categoryName: 'Fundas',
+      status: 'active',
+    })
+    request.post.mockResolvedValueOnce({ data: { id_carga: 28 } })
+    const newProductEntry = {
+      ...manualEntry,
+      lines: [{
+        ...manualEntry.lines[0],
+        productId: '',
+        productName: 'Funda iPhone 15 azul',
+      }],
+    }
+
+    await registerManualEntry(newProductEntry)
+
+    expect(productService.createProduct).toHaveBeenCalledWith({
+      name: 'Funda iPhone 15 azul',
+      categoryId: 'category-2',
+      margin: null,
+      salePrice: null,
+      minimumStock: 2,
+      warrantyDays: 30,
+    }, { skipGlobalErrorToast: true })
+    expect(request.post).toHaveBeenCalledWith('/cargas', expect.objectContaining({
+      lineas: [{
+        id_producto: 'product-new-9',
+        cantidad: 3,
+        costo_unitario: 4500,
+      }],
+    }), { mycellSkipGlobalErrorToast: true })
+  })
+
+  it('loads persistent load history and maps its detail lines', async () => {
+    request.get.mockResolvedValueOnce({
+      data: {
+        cargas: [{
+          id_carga: 32,
+          proveedor: { id_proveedor: 8, nombre: 'Green Tech' },
+          numero_documento: 'REM-42',
+          fecha_documento: '2026-12-10',
+          fecha_registro: '2026-12-11T12:00:00.000Z',
+          local: { id_local: 2, nombre: 'Local Centro' },
+          lineas: [{
+            id_producto: 9,
+            nombre_producto: 'Funda nueva',
+            categoria: 'Fundas',
+            cantidad: 3,
+            costo_unitario: 4500,
+          }],
+          total: 13500,
+          estado: 'Activa',
+        }],
+      },
+    })
+
+    await expect(listManualLoads()).resolves.toMatchObject([{
+      id: '32',
+      supplierName: 'Green Tech',
+      localId: '2',
+      localName: 'Local Centro',
+      totalCost: 13500,
+      lines: [{
+        productId: '9',
+        productName: 'Funda nueva',
+        categoryName: 'Fundas',
+      }],
+    }])
+    expect(request.get).toHaveBeenCalledWith('/cargas', {
+      mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('blocks duplicate loads before creating any new product', async () => {
+    request.get.mockResolvedValueOnce({
+      data: {
+        cargas: [{
+          id_carga: 26,
+          id_proveedor: 'supplier-8',
+          proveedor: 'Distribuidora Móvil Plus',
+          numero_documento: 'rem-2318',
+          fecha_documento: '2026-12-10',
+          id_local: 'local-2',
+          local: 'Local Centro',
+          lineas: [],
+          total: 0,
+          estado: 'Activa',
+        }],
+      },
+    })
+    const newProductEntry = {
+      ...manualEntry,
+      lines: [{ ...manualEntry.lines[0], productId: '' }],
+    }
+
+    await expect(registerManualEntry(newProductEntry)).rejects.toMatchObject({
+      status: 409,
+      message: 'Ya existe una carga con este documento para el proveedor.',
+    })
+    expect(productService.createProduct).not.toHaveBeenCalled()
+    expect(request.post).not.toHaveBeenCalled()
+  })
+
+  it('maps duplicate documents to the inline duplicate error', async () => {
+    request.get.mockResolvedValueOnce({ data: { cargas: [] } })
+    request.post.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 409, data: { message: 'Duplicado' } },
+    })
+
+    await expect(registerManualEntry(manualEntry)).rejects.toMatchObject<Partial<InventarioServiceError>>({
+      status: 409,
+      message: 'Ya existe una carga con este documento para el proveedor.',
+      fieldErrors: {
+        documentNumber: 'Ya existe una carga con este documento para el proveedor.',
+      },
+    })
+  })
+
+  it('maps API validation errors for individual lines', async () => {
+    request.get.mockResolvedValueOnce({ data: { cargas: [] } })
+    request.post.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: {
+        status: 400,
+        data: {
+          detail: [{
+            loc: ['body', 'lineas', 0, 'cantidad'],
+            msg: 'Debe ser mayor a cero',
+          }],
+        },
+      },
+    })
+
+    await expect(registerManualEntry(manualEntry)).rejects.toMatchObject({
+      status: 400,
+      lineErrors: { 0: { quantity: 'Debe ser mayor a cero' } },
+    })
+  })
+})

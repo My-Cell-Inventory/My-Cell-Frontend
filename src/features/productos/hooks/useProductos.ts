@@ -2,7 +2,11 @@ import { useCallback, useEffect, useState } from 'react'
 import { listCategories, listProducts } from '../api/productosService'
 import type { ProductCategory, ProductRecord } from '../types'
 
-export function useProductos(localId = 'all') {
+export function useProductos(
+  localId = 'all',
+  options: { includeCategories?: boolean } = {},
+) {
+  const includeCategories = options.includeCategories ?? true
   const [products, setProducts] = useState<ProductRecord[]>([])
   const [categories, setCategories] = useState<ProductCategory[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -15,7 +19,7 @@ export function useProductos(localId = 'all') {
     try {
       const [nextProducts, nextCategories] = await Promise.all([
         listProducts(localId),
-        listCategories(),
+        includeCategories ? listCategories() : Promise.resolve([]),
       ])
       setProducts(nextProducts)
       setCategories(nextCategories)
@@ -24,13 +28,13 @@ export function useProductos(localId = 'all') {
     } finally {
       setIsLoading(false)
     }
-  }, [localId])
+  }, [includeCategories, localId])
 
   useEffect(() => {
     let active = true
     Promise.all([
       listProducts(localId),
-      listCategories(),
+      includeCategories ? listCategories() : Promise.resolve([]),
     ]).then(([loadedProducts, loadedCategories]) => {
       if (!active) return
       setProducts(loadedProducts)
@@ -49,7 +53,7 @@ export function useProductos(localId = 'all') {
     return () => {
       active = false
     }
-  }, [localId])
+  }, [includeCategories, localId])
 
   return { products, categories, isLoading: isLoading || loadedLocalId !== localId, error, reload }
 }
