@@ -527,6 +527,47 @@ describe('manual inventory entry API', () => {
     })
   })
 
+  it('maps the listed-load API contract when it omits line details and local ids', async () => {
+    request.get.mockResolvedValueOnce({
+      data: [{
+        id_carga: 33,
+        proveedor: 'Proveedor Uno',
+        numero_documento: 'FAC-33',
+        fecha: '2026-12-10',
+        local: 'Local Centro',
+        total: 25000,
+        estado: 'Anulada',
+      }],
+    })
+
+    await expect(listManualLoads()).resolves.toMatchObject([{
+      id: '33',
+      supplierName: 'Proveedor Uno',
+      documentNumber: 'FAC-33',
+      documentDate: '2026-12-10',
+      localId: 'Local Centro',
+      localName: 'Local Centro',
+      totalCost: 25000,
+      status: 'cancelled',
+      lines: [],
+    }])
+    expect(request.get).toHaveBeenCalledWith('/cargas', {
+      mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('surfaces load-list API failures for the retry empty state', async () => {
+    request.get.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 500, data: { message: 'No disponible' } },
+    })
+
+    await expect(listManualLoads()).rejects.toMatchObject({
+      status: 500,
+      message: 'No disponible',
+    })
+  })
+
   it('blocks duplicate loads before creating any new product', async () => {
     request.get.mockResolvedValueOnce({
       data: {

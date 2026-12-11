@@ -69,13 +69,14 @@ interface ApiLoad {
   id_proveedor?: number | string
   proveedor?: string | { id_proveedor?: number | string; nombre?: string }
   nombre_proveedor?: string
-  numero_documento?: string | null
-  fecha_documento: string
+  numero_documento?: string | number | null
+  fecha?: string
+  fecha_documento?: string
   fecha_registro?: string
   id_local?: number | string
   local?: string | { id_local?: number | string; nombre?: string }
-  lineas: ApiLoadLine[]
-  total?: number
+  lineas?: ApiLoadLine[]
+  total?: number | string
   total_costo?: number
   estado?: string
   motivo_anulacion?: string
@@ -322,7 +323,7 @@ function mapSupplier(value: unknown): SupplierRecord {
 }
 
 function mapLoad(value: unknown): ManualLoadRecord {
-  if (!isRecord(value) || !Array.isArray(value.lineas)) {
+  if (!isRecord(value) || (value.lineas !== undefined && !Array.isArray(value.lineas))) {
     throw new InventarioServiceError('La respuesta del historial de cargas no tiene un formato válido.', 500)
   }
   const load = value as Partial<ApiLoad>
@@ -338,16 +339,22 @@ function mapLoad(value: unknown): ManualLoadRecord {
   const localId = load.id_local ?? (
     typeof load.local === 'object' && load.local !== null ? load.local.id_local : undefined
   )
+  const localName = local ?? (typeof localId === 'number' || typeof localId === 'string'
+    ? `Local ${localId}`
+    : undefined)
+  const documentDate = load.fecha_documento ?? load.fecha ?? load.fecha_registro
+  const rawLines = load.lineas ?? []
   if (
     (typeof load.id_carga !== 'number' && typeof load.id_carga !== 'string')
-    || !load.fecha_documento
-    || (typeof localId !== 'number' && typeof localId !== 'string')
-    || !Array.isArray(load.lineas)
+    || typeof documentDate !== 'string'
+    || !documentDate
+    || !localName
+    || !Array.isArray(rawLines)
   ) {
     throw new InventarioServiceError('La respuesta del historial de cargas no tiene un formato válido.', 500)
   }
 
-  const lines = load.lineas.map((line) => {
+  const lines = rawLines.map((line) => {
     if (
       !isRecord(line)
       || typeof line.cantidad !== 'number'
@@ -380,8 +387,13 @@ function mapLoad(value: unknown): ManualLoadRecord {
     }
   })
   const reportedTotal = load.total ?? load.total_costo
-  const totalCost = typeof reportedTotal === 'number' && Number.isFinite(reportedTotal)
+  const numericTotal = typeof reportedTotal === 'number'
     ? reportedTotal
+    : typeof reportedTotal === 'string' && reportedTotal.trim()
+      ? Number(reportedTotal)
+      : Number.NaN
+  const totalCost = Number.isFinite(numericTotal)
+    ? numericTotal
     : lines.reduce((total, line) => total + line.quantity * line.unitCost, 0)
   const status = load.estado?.toLocaleLowerCase()
 
@@ -389,13 +401,17 @@ function mapLoad(value: unknown): ManualLoadRecord {
     id: String(load.id_carga),
     supplierId: supplierId === undefined ? '' : String(supplierId),
     supplierName: supplier ?? load.nombre_proveedor ?? 'Proveedor',
-    documentNumber: load.numero_documento ?? '',
-    documentDate: load.fecha_documento,
-    localId: String(localId),
-    localName: local ?? `Local ${localId}`,
+    documentNumber: load.numero_documento === null || load.numero_documento === undefined
+      ? ''
+      : String(load.numero_documento),
+    documentDate,
+    localId: typeof localId === 'number' || typeof localId === 'string'
+      ? String(localId)
+      : localName,
+    localName,
     lines,
     totalCost,
-    createdAt: load.fecha_registro ?? load.fecha_documento,
+    createdAt: load.fecha_registro ?? documentDate,
     status: status === 'anulada' || status === 'cancelada' || status === 'cancelled'
       ? 'cancelled'
       : 'active',

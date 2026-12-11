@@ -154,10 +154,13 @@ export function ManualEntryScreen() {
       .toLocaleLowerCase()
     return searchableText.includes(normalizedInventorySearch)
   })
+  const selectedLocal = locals.find((local) => local.id === selectedLocalId)
   const visibleLoads = selectedLocalId === 'all'
     ? loads
-    : loads.filter((load) => load.localId === selectedLocalId)
-  const selectedLocal = locals.find((local) => local.id === selectedLocalId)
+    : loads.filter((load) => (
+      load.localId === selectedLocalId
+      || load.localName === selectedLocal?.name
+    ))
   const lowStockCount = activeProducts.reduce((count, product) => (
     count + inventoryLocals.filter((local) => {
       const stock = getLocalStock(product, local.id, locals.length)
@@ -501,7 +504,11 @@ export function ManualEntryScreen() {
                     <td>{load.localName}</td>
                     <td>{load.lines.length}</td>
                     <td>{formatCurrency(load.totalCost)}</td>
-                    <td>{load.status === 'cancelled' ? 'Anulada' : 'Activa'}</td>
+                    <td>
+                      <span className={`inventory-load-status-badge ${load.status === 'cancelled' ? 'is-cancelled' : 'is-active'}`}>
+                        {load.status === 'cancelled' ? 'Anulada' : 'Activa'}
+                      </span>
+                    </td>
                     <td>
                       <div className="inventory-load-actions">
                         <button className="button-secondary inventory-detail-button" type="button" onClick={() => setSelectedLoad(load)}>
@@ -528,7 +535,14 @@ export function ManualEntryScreen() {
                   <div><dt>Fecha del documento</dt><dd>{formatDate(load.documentDate)}</dd></div>
                   <div><dt>Local</dt><dd>{load.localName}</dd></div>
                   <div><dt>Líneas</dt><dd>{load.lines.length}</dd></div>
-                  <div><dt>Estado</dt><dd>{load.status === 'cancelled' ? 'Anulada' : 'Activa'}</dd></div>
+                  <div>
+                    <dt>Estado</dt>
+                    <dd>
+                      <span className={`inventory-load-status-badge ${load.status === 'cancelled' ? 'is-cancelled' : 'is-active'}`}>
+                        {load.status === 'cancelled' ? 'Anulada' : 'Activa'}
+                      </span>
+                    </dd>
+                  </div>
                   {load.cancellationReason && (
                     <div><dt>Motivo de anulación</dt><dd>{load.cancellationReason}</dd></div>
                   )}
