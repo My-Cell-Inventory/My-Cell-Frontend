@@ -29,6 +29,26 @@ export interface ManualLoadRecord extends ManualEntryRequest {
   status?: 'active' | 'cancelled'
 }
 
+export interface InitialInventoryLine {
+  productId: string
+  productName: string
+  categoryName: string
+  quantity: number
+  unitCost: number
+}
+
+export interface InitialInventoryRequest {
+  localId: string
+  localName: string
+  lines: InitialInventoryLine[]
+}
+
+export interface InitialInventoryRecord extends InitialInventoryRequest {
+  id: string
+  totalCost: number
+  createdAt: string
+}
+
 export type ManualEntryField = 'supplierId' | 'documentNumber' | 'documentDate' | 'localId'
 export type ManualEntryLineField = 'productName' | 'categoryId' | 'quantity' | 'unitCost'
 

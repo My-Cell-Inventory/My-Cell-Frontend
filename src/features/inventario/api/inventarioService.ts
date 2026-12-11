@@ -8,6 +8,8 @@ import {
   ProductosServiceError,
 } from '../../productos/api/productosService'
 import type {
+  InitialInventoryRecord,
+  InitialInventoryRequest,
   ManualEntryField,
   ManualEntryLineField,
   ManualEntryRequest,
@@ -22,6 +24,7 @@ const demoSuppliers: SupplierRecord[] = [
 ]
 const suppliersStorageKey = 'mycell_demo_suppliers'
 const loadsStorageKey = 'mycell_demo_inventory_loads'
+const initialInventoryStorageKey = 'mycell_demo_initial_inventory'
 const demoLoadTemplate = [
   'proveedor,numero_documento,fecha_documento,descripcion,cantidad,costo_unitario,categoria',
   'ProvX,REM-001,2026-11-26,Funda iPhone 14 negra,50,4500,Fundas',
@@ -744,6 +747,103 @@ async function resolveNewProducts(request: ManualEntryRequest): Promise<ManualEn
   }
 
   return { ...request, lines: resolvedLines }
+}
+
+export async function registerInitialInventory(
+  request: InitialInventoryRequest,
+): Promise<InitialInventoryRecord> {
+  if (!request.localId) {
+    throw new InventarioServiceError('Selecciona el local.', 400)
+  }
+  if (!request.lines.length) {
+    throw new InventarioServiceError('Agrega al menos un producto al inventario inicial.', 400)
+  }
+  const invalidLine = request.lines.findIndex((line) => (
+    !line.productId
+    || !Number.isInteger(line.quantity)
+    || line.quantity <= 0
+    || !Number.isFinite(line.unitCost)
+    || line.unitCost <= 0
+  ))
+  if (invalidLine >= 0) {
+    throw new InventarioServiceError(
+      'Revisa los productos: la cantidad y el costo deben ser mayores que cero.',
+      400,
+      {},
+      { [invalidLine]: { quantity: 'Cantidad o costo inválido.' } },
+    )
+  }
+
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    let recordedLocalIds: string[] = []
+    try {
+      const stored = localStorage.getItem(initialInventoryStorageKey)
+      const parsed: unknown = stored ? JSON.parse(stored) : []
+      if (Array.isArray(parsed)) recordedLocalIds = parsed.filter((value): value is string => typeof value === 'string')
+    } catch {
+      recordedLocalIds = []
+    }
+    if (recordedLocalIds.includes(request.localId)) {
+      throw new InventarioServiceError('Este local ya tiene inventario inicial.', 409)
+    }
+
+    applyDemoStockEntry(request.localId, request.lines.map((line) => ({
+      productId: line.productId,
+      quantity: line.quantity,
+      unitCost: line.unitCost,
+    })))
+    localStorage.setItem(initialInventoryStorageKey, JSON.stringify([...recordedLocalIds, request.localId]))
+  } else {
+    try {
+      const { data } = await http.post<ApiLoadResponse>(
+        '/cargas',
+        {
+          tipo: 'inventario_inicial',
+          id_local: request.localId,
+          lineas: request.lines.map((line) => ({
+            id_producto: line.productId,
+            cantidad: line.quantity,
+            costo_unitario: line.unitCost,
+          })),
+        },
+        { mycellSkipGlobalErrorToast: true },
+      )
+      const createdId = data?.id_carga === undefined ? `initial-${Date.now()}` : String(data.id_carga)
+      const totalCost = request.lines.reduce((total, line) => total + line.quantity * line.unitCost, 0)
+      return {
+        ...request,
+        id: createdId,
+        totalCost,
+        createdAt: new Date().toISOString(),
+      }
+    } catch (error) {
+      if (!axios.isAxiosError(error)) {
+        throw new InventarioServiceError('No fue posible registrar el inventario inicial.', 500)
+      }
+      const status = error.response?.status ?? 500
+      const data = error.response?.data as { message?: unknown; detail?: unknown } | undefined
+      if (status === 409) {
+        throw new InventarioServiceError('Este local ya tiene inventario inicial.', 409)
+      }
+      throw new InventarioServiceError(
+        typeof data?.message === 'string'
+          ? data.message
+          : typeof data?.detail === 'string'
+            ? data.detail
+            : 'No fue posible registrar el inventario inicial.',
+        status,
+      )
+    }
+  }
+
+  const totalCost = request.lines.reduce((total, line) => total + line.quantity * line.unitCost, 0)
+  return {
+    ...request,
+    id: `initial-${Date.now()}`,
+    totalCost,
+    createdAt: new Date().toISOString(),
+  }
 }
 
 export async function registerManualEntry(

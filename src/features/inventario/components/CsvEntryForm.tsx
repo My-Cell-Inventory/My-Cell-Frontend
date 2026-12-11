@@ -25,6 +25,7 @@ interface CsvEntryFormProps {
   onRegister: (request: ManualEntryRequest) => Promise<ManualLoadRecord>
   onRegistered: (load: ManualLoadRecord) => void
   onSelectManual: () => void
+  onSelectInitial: () => void
 }
 
 function getToday() {
@@ -74,6 +75,7 @@ export function CsvEntryForm({
   onRegister,
   onRegistered,
   onSelectManual,
+  onSelectInitial,
 }: CsvEntryFormProps) {
   const { showToast } = useToast()
   const { upload, isUploading, progress } = useCsvUpload()
@@ -444,6 +446,7 @@ export function CsvEntryForm({
               <div className="inventory-entry-mode" role="tablist" aria-label="Método de registro de carga">
                 <button type="button" role="tab" aria-selected="false" onClick={onSelectManual}>Manual</button>
                 <button className="is-active" type="button" role="tab" aria-selected="true">Archivo CSV</button>
+                <button type="button" role="tab" aria-selected="false" onClick={onSelectInitial}>Inventario inicial</button>
               </div>
             </header>
             <div className="manual-entry-document-grid inventory-csv-document-grid">
