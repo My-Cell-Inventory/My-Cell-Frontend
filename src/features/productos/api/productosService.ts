@@ -167,6 +167,61 @@ export function applyDemoStockEntry(
   writeProducts(updatedProducts)
 }
 
+export function reverseDemoStockEntry(
+  localId: string,
+  lines: Array<{ productId: string; quantity: number; unitCost: number }>,
+) {
+  const products = readProducts()
+  const reversalsByProduct = new Map<string, { quantity: number; value: number }>()
+  lines.forEach((line) => {
+    const current = reversalsByProduct.get(line.productId) ?? { quantity: 0, value: 0 }
+    reversalsByProduct.set(
+      line.productId,
+      {
+        quantity: current.quantity + line.quantity,
+        value: current.value + line.quantity * line.unitCost,
+      },
+    )
+  })
+
+  for (const [productId, reversal] of reversalsByProduct) {
+    const product = products.find((candidate) => candidate.id === productId)
+    if (!product) {
+      throw new ProductosServiceError('Uno de los productos ya no está disponible.', 400)
+    }
+    if (
+      (product.stockByLocal?.[localId] ?? 0) < reversal.quantity
+      || product.stockTotal < reversal.quantity
+    ) {
+      throw new ProductosServiceError(
+        'No se puede anular: algún producto quedaría con stock negativo',
+        400,
+      )
+    }
+  }
+
+  writeProducts(products.map((product) => {
+    const reversal = reversalsByProduct.get(product.id)
+    if (!reversal) return product
+    const localStock = product.stockByLocal?.[localId] ?? 0
+    const nextStockTotal = product.stockTotal - reversal.quantity
+    const nextAverageCost = nextStockTotal > 0
+      ? Math.max(0, Math.round(
+        (product.averageCost * product.stockTotal - reversal.value) / nextStockTotal,
+      ))
+      : product.averageCost
+    return {
+      ...product,
+      stockTotal: nextStockTotal,
+      averageCost: nextAverageCost,
+      stockByLocal: {
+        ...product.stockByLocal,
+        [localId]: localStock - reversal.quantity,
+      },
+    }
+  }))
+}
+
 function writeHistory(history: PriceHistoryRecord[]) {
   localStorage.setItem(historyStorageKey, JSON.stringify(history))
 }

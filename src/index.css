@@ -2747,6 +2747,7 @@ input:focus-visible {
 
 .users-form-field input,
 .users-form-field select,
+.users-form-field textarea,
 .audit-filters select {
   width: 100%;
   min-width: 0;
@@ -2757,6 +2758,21 @@ input:focus-visible {
   color: var(--color-text);
   background: var(--color-surface);
   font-size: 12px;
+}
+
+.users-form-field textarea {
+  min-height: 110px;
+  padding: 10px 12px;
+  resize: vertical;
+  font: inherit;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.users-form-field textarea:focus {
+  border-color: var(--color-blue);
+  outline: 0;
+  box-shadow: 0 0 0 3px rgb(8 116 209 / 12%);
 }
 
 .users-form-field input[aria-invalid='true'],
@@ -3843,6 +3859,16 @@ input:focus-visible {
   .users-dialog-form {
     gap: 15px;
     padding: 16px 17px 18px;
+  }
+
+  .anular-carga-form .users-dialog-actions {
+    align-items: stretch;
+    flex-direction: column-reverse;
+  }
+
+  .anular-carga-form .users-dialog-actions .button-danger,
+  .anular-carga-form .users-dialog-actions .button-secondary {
+    width: 100%;
   }
 
   .users-form-grid,
@@ -5338,6 +5364,18 @@ input:focus-visible {
   font-size: 10px;
 }
 
+.inventory-load-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.inventory-cancel-button {
+  min-height: 34px;
+  padding: 0 10px;
+  font-size: 10px;
+}
+
 .inventory-count-badge {
   min-width: 24px;
   justify-content: center;
@@ -5401,6 +5439,28 @@ input:focus-visible {
 .inventory-load-dialog {
   width: min(100%, 900px);
   overflow-y: auto;
+}
+
+.anular-carga-dialog {
+  width: min(100%, 520px);
+}
+
+.anular-carga-dialog .users-dialog-header p {
+  margin: 5px 0 0;
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.anular-carga-dialog .users-dialog-form {
+  gap: 14px;
+}
+
+.anular-carga-form .users-dialog-actions {
+  margin: 0;
+}
+
+.anular-carga-form .button-danger {
+  min-width: 124px;
 }
 
 .inventory-load-detail-meta {
@@ -5964,6 +6024,12 @@ input:focus-visible {
     display: grid;
     gap: 9px;
     padding: 12px;
+  }
+
+  .inventory-product-card .inventory-detail-button,
+  .inventory-product-card .inventory-cancel-button {
+    width: 100%;
+    min-height: 40px;
   }
 
   .kardex-table-wrap {

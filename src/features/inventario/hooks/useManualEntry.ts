@@ -57,5 +57,9 @@ export function useManualEntry() {
     }
   }, [])
 
-  return { loads, register, isSubmitting, isLoadingLoads, loadsError, reloadLoads }
+  const updateLoad = useCallback((load: ManualLoadRecord) => {
+    setLoads((current) => current.map((item) => item.id === load.id ? load : item))
+  }, [])
+
+  return { loads, register, updateLoad, isSubmitting, isLoadingLoads, loadsError, reloadLoads }
 }
