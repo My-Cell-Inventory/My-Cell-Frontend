@@ -61,6 +61,7 @@ export function ProductFormDialog({
     event.preventDefault()
     const invalid: typeof invalidFields = []
     if (!values.name.trim()) invalid.push('name')
+    if (!values.categoryId) invalid.push('categoryId')
     if (values.minimumStock === null || values.minimumStock < 0) invalid.push('minimumStock')
     if (values.warrantyDays === null || values.warrantyDays < 0) invalid.push('warrantyDays')
     if (values.salePrice !== null && values.salePrice <= 0) invalid.push('salePrice')
@@ -132,7 +133,7 @@ export function ProductFormDialog({
                 }}
                 disabled={isSaving}
               >
-                <option value="">Sin categoría</option>
+                <option value="">Selecciona una categoría</option>
                 {categories.map((category) => (
                   <option
                     key={category.id}

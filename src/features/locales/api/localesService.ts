@@ -530,18 +530,14 @@ export async function updateSeller(
       )
     }
     if (values.localId !== seller.localId) {
-      const archived = { ...seller, status: 'inactive' as const }
       const transferred: SellerRecord = {
-        id: `demo-seller-${Date.now()}`,
+        ...seller,
         name,
         localId: values.localId,
-        salesCount: 0,
-        damagedCount: 0,
         status: 'active',
       }
       writeDemoSellers([
-        ...sellers.map((candidate) => candidate.id === seller.id ? archived : candidate),
-        transferred,
+        ...sellers.map((candidate) => candidate.id === seller.id ? transferred : candidate),
       ])
       return transferred
     }
@@ -552,32 +548,14 @@ export async function updateSeller(
   }
 
   if (values.localId !== seller.localId) {
-    if (seller.status === 'active') {
-      try {
-        await http.patch(`/vendedores/${encodeURIComponent(seller.id)}/estado`, { activo: false })
-      } catch (error) {
-        throw getApiError(error, 'No fue posible desactivar al vendedor en el local anterior.')
-      }
-    }
-
     try {
-      const { data } = await http.post<ApiSeller>('/vendedores', {
-        nombre: name,
-        id_local: values.localId,
-      })
+      const { data } = await http.put<ApiSeller>(
+        `/vendedores/${encodeURIComponent(seller.id)}`,
+        { nombre: name, id_local: values.localId },
+      )
       return mapApiSeller(data)
     } catch (error) {
-      if (seller.status === 'active') {
-        try {
-          await http.patch(`/vendedores/${encodeURIComponent(seller.id)}/estado`, { activo: true })
-        } catch {
-          throw new LocalesServiceError(
-            'No se pudo completar el traslado ni restaurar el estado anterior del vendedor.',
-            500,
-          )
-        }
-      }
-      throw getApiError(error, 'No fue posible activar al vendedor en el nuevo local.')
+      throw getApiError(error, 'No fue posible trasladar al vendedor al nuevo local.')
     }
   }
 

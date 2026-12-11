@@ -103,7 +103,7 @@ describe('locales service', () => {
     })
   })
 
-  it('filters sellers by local and activates a seller moved to a different local', async () => {
+  it('filters sellers by local and transfers a seller preserving identity', async () => {
     const sellersInCentro = await listSellers('demo-local-centro')
     const inactiveSeller = sellersInCentro.find((seller) => seller.id === 'demo-seller-brayan')
     if (!inactiveSeller) throw new Error('Expected seeded inactive seller')
@@ -117,12 +117,8 @@ describe('locales service', () => {
       localId: 'demo-local-unicentro',
       status: 'active',
     })
-    await expect(listSellers('demo-local-centro')).resolves.toContainEqual(
-      expect.objectContaining({
-        id: inactiveSeller.id,
-        localId: 'demo-local-centro',
-        status: 'inactive',
-      }),
+    await expect(listSellers('demo-local-centro')).resolves.not.toContainEqual(
+      expect.objectContaining({ id: inactiveSeller.id }),
     )
     await expect(listSellers('demo-local-unicentro')).resolves.toContainEqual(moved)
   })
@@ -140,7 +136,7 @@ describe('locales service', () => {
     })
   })
 
-  it('keeps the previous seller assignment inactive when transferring an active seller', async () => {
+  it('preserves seller identity and counters when transferring an active seller', async () => {
     const sellersInCentro = await listSellers('demo-local-centro')
     const seller = sellersInCentro.find((candidate) => candidate.id === 'demo-seller-sofia')
     if (!seller) throw new Error('Expected seeded Centro seller')
@@ -152,15 +148,15 @@ describe('locales service', () => {
     const sellers = await listSellers()
 
     expect(sellers.find((candidate) => candidate.id === seller.id)).toMatchObject({
-      localId: 'demo-local-centro',
-      status: 'inactive',
+      localId: 'demo-local-unicentro',
+      status: 'active',
       salesCount: seller.salesCount,
     })
     expect(transferred).toMatchObject({
       localId: 'demo-local-unicentro',
       status: 'active',
-      salesCount: 0,
-      damagedCount: 0,
+      salesCount: seller.salesCount,
+      damagedCount: seller.damagedCount,
     })
   })
 })

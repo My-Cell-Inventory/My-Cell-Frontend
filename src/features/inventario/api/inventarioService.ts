@@ -42,6 +42,7 @@ export interface CsvUploadPreview {
   existingProductCount: number
   errors: string[]
   total: number
+  fileToken?: string
 }
 
 interface ApiLoadLine {
@@ -345,6 +346,59 @@ function mapCsvUploadPreview(value: unknown): CsvUploadPreview {
     existingProductCount: value.productos_existentes.length,
     errors: value.errores.map(mapCsvPreviewError),
     total,
+    fileToken: typeof value.file_token === 'string'
+      ? value.file_token
+      : typeof value.token === 'string'
+        ? value.token
+        : undefined,
+  }
+}
+
+export async function confirmCsvLoad(
+  request: ManualEntryRequest,
+  fileToken: string,
+): Promise<ManualLoadRecord> {
+  if (isDemoAuthEnabled) {
+    return registerManualEntry(request)
+  }
+  if (!fileToken) {
+    throw new InventarioServiceError('La vista previa perdió su token de archivo. Vuelve a cargar el CSV.', 400)
+  }
+
+  try {
+    const { data } = await http.post<ApiLoadResponse>(
+      '/cargas/confirm',
+      {
+        id_local: request.localId,
+        file_token: fileToken,
+        lineas: request.lines.map((line) => ({
+          id_producto: line.productId,
+          cantidad: line.quantity,
+          costo_unitario: line.unitCost,
+        })),
+      },
+      { mycellSkipGlobalErrorToast: true },
+    )
+    const totalCost = request.lines.reduce((total, line) => total + line.quantity * line.unitCost, 0)
+    return {
+      ...request,
+      id: data?.id_carga === undefined ? `load-${Date.now()}` : String(data.id_carga),
+      totalCost,
+      createdAt: new Date().toISOString(),
+      status: 'active',
+    }
+  } catch (error) {
+    if (!axios.isAxiosError(error)) {
+      throw new InventarioServiceError('No fue posible registrar la carga.', 500)
+    }
+    const status = error.response?.status ?? 500
+    if (status === 409) {
+      throw new InventarioServiceError('Esta carga ya fue registrada.', 409)
+    }
+    if (status === 400) {
+      throw new InventarioServiceError('Corrige los errores resaltados en las filas antes de confirmar.', 400)
+    }
+    throw new InventarioServiceError('No fue posible registrar la carga.', status)
   }
 }
 

@@ -154,7 +154,6 @@ export function ManagerAssignmentDialog({
               aria-describedby={serverError ? 'local-manager-error' : undefined}
               disabled={isSaving}
             >
-              <option value="">Sin encargado</option>
               {managers.map((manager) => (
                 <option key={manager.id} value={manager.id}>
                   {manager.firstName} {manager.lastName}

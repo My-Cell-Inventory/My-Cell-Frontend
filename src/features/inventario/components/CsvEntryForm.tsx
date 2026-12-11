@@ -2,7 +2,12 @@ import { useRef, useState, type DragEvent, type FormEvent } from 'react'
 import { useToast } from '../../../shared/ui/toast/useToast'
 import type { LocalRecord } from '../../locales/types'
 import type { ProductCategory, ProductRecord } from '../../productos/types'
-import { InventarioServiceError, normalizeSupplierName, type CsvUploadPreview } from '../api/inventarioService'
+import {
+  confirmCsvLoad,
+  InventarioServiceError,
+  normalizeSupplierName,
+  type CsvUploadPreview,
+} from '../api/inventarioService'
 import { useCsvUpload } from '../hooks/useCsvUpload'
 import type { SupplierRecord } from '../types'
 import { DownloadTemplateButton } from './DownloadTemplateButton'
@@ -88,6 +93,7 @@ export function CsvEntryForm({
   const [apiErrors, setApiErrors] = useState<string[]>([])
   const [apiPreview, setApiPreview] = useState<CsvUploadPreview>()
   const [formError, setFormError] = useState('')
+  const [confirmationError, setConfirmationError] = useState('')
   const [isReading, setIsReading] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
   const [isPreviewing, setIsPreviewing] = useState(false)
@@ -114,6 +120,10 @@ export function CsvEntryForm({
   const pendingProductCount = apiPreview?.newProductCount
     ?? ((draft?.lines.length ?? 0) - existingProductCount)
   const fileTotal = apiPreview?.total ?? draft?.totalCost ?? 0
+  const displayedFileErrors = [...fileErrors, ...apiErrors]
+  const previewNewLines = draft?.lines.filter((line) => !line.productId) ?? []
+  const previewExistingLines = draft?.lines.filter((line) => line.productId) ?? []
+  const previewErrors = apiPreview?.errors ?? apiErrors
 
   const readFile = async (file?: File) => {
     if (!file) return
@@ -161,6 +171,7 @@ export function CsvEntryForm({
   const uploadAndPreview = async () => {
     if (!selectedFile || !selectedLocal || isUploading) return
     setFormError('')
+    setConfirmationError('')
     setApiErrors([])
     try {
       const result = await upload(selectedFile, selectedLocal.id)
@@ -213,7 +224,7 @@ export function CsvEntryForm({
   }
 
   const submitEntry = async () => {
-    if (!draft || !selectedLocal || duplicateLoad || isSubmitting) return
+    if (!draft || !selectedLocal || duplicateLoad || isSubmitting || displayedFileErrors.length > 0) return
     const request: ManualEntryRequest = {
       supplierId: '',
       supplierName: supplierName.trim(),
@@ -224,12 +235,19 @@ export function CsvEntryForm({
       lines: draft.lines,
     }
     try {
-      const created = await onRegister(request)
+      const created = apiPreview?.fileToken
+        ? await confirmCsvLoad(request, apiPreview.fileToken)
+        : await onRegister(request)
+      setConfirmationError('')
       onRegistered(created)
     } catch (error) {
       if (error instanceof InventarioServiceError && [400, 409].includes(error.status)) {
-        setIsPreviewing(false)
-        setFormError(error.message)
+        if (error.status === 400) {
+          setApiErrors([error.message])
+          setConfirmationError('Corrige los errores resaltados en las filas antes de confirmar.')
+        } else {
+          setConfirmationError('Esta carga ya fue registrada.')
+        }
         return
       }
       showToast(
@@ -250,6 +268,7 @@ export function CsvEntryForm({
     setApiErrors([])
     setApiPreview(undefined)
     setFormError('')
+    setConfirmationError('')
     setIsPreviewing(false)
     setSupplierName('')
     setDocumentNumber('')
@@ -257,7 +276,6 @@ export function CsvEntryForm({
     if (fileInput.current) fileInput.current.value = ''
   }
 
-  const displayedFileErrors = [...fileErrors, ...apiErrors]
   const isBusy = isSubmitting || isReading || isUploading
 
   return (
@@ -304,6 +322,57 @@ export function CsvEntryForm({
               <span>Total del documento</span>
               <strong>{formatCurrency(fileTotal)}</strong>
             </article>
+          </div>
+          {confirmationError && (
+            <p className="form-error inventory-csv-confirm-error" role="alert">{confirmationError}</p>
+          )}
+          {previewErrors.length > 0 && (
+            <p className="inventory-csv-confirm-instructions" role="status">
+              Hay errores en el archivo. Corrige el CSV y vuelve a validarlo antes de confirmar.
+            </p>
+          )}
+          <div className="inventory-csv-preview-sections" aria-label="Detalle de la vista previa">
+            <details className="inventory-csv-preview-section is-new" open>
+              <summary>
+                <span>Productos nuevos</span>
+                <strong>{previewNewLines.length}</strong>
+              </summary>
+              {previewNewLines.length ? (
+                <ul>
+                  {previewNewLines.map((line, index) => (
+                    <li key={`${line.productName}-${index}`}>
+                      <strong>{line.productName}</strong>
+                      <span>{line.categoryName || 'Sin categoría'} · {line.quantity} unidades</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p>No hay productos nuevos.</p>}
+            </details>
+            <details className="inventory-csv-preview-section is-existing" open>
+              <summary>
+                <span>Productos existentes</span>
+                <strong>{previewExistingLines.length}</strong>
+              </summary>
+              {previewExistingLines.length ? (
+                <ul>
+                  {previewExistingLines.map((line, index) => (
+                    <li key={`${line.productName}-${index}`}>
+                      <strong>{line.productName}</strong>
+                      <span>{line.categoryName || 'Sin categoría'} · {line.quantity} unidades</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p>No hay productos existentes.</p>}
+            </details>
+            <details className="inventory-csv-preview-section is-errors" open>
+              <summary>
+                <span>Errores</span>
+                <strong>{previewErrors.length}</strong>
+              </summary>
+              {previewErrors.length ? (
+                <ul>{previewErrors.map((error, index) => <li key={`${error}-${index}`}>{error}</li>)}</ul>
+              ) : <p>No hay errores en las filas.</p>}
+            </details>
           </div>
           <div className="inventory-table-wrap">
             <table className="inventory-table">
@@ -352,7 +421,12 @@ export function CsvEntryForm({
             <button className="button-secondary" type="button" onClick={() => setIsPreviewing(false)} disabled={isSubmitting}>
               Volver al archivo
             </button>
-            <button className="button-primary" type="button" onClick={() => void submitEntry()} disabled={isSubmitting || Boolean(duplicateLoad)}>
+            <button
+              className="button-primary"
+              type="button"
+              onClick={() => void submitEntry()}
+              disabled={isSubmitting || Boolean(duplicateLoad) || previewErrors.length > 0 || Boolean(confirmationError)}
+            >
               {isSubmitting
                 ? <><span className="spinner" aria-hidden="true" /> Registrando…</>
                 : 'Confirmar carga'}

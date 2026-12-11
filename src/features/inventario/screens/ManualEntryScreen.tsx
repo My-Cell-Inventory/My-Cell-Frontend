@@ -134,7 +134,7 @@ export function ManualEntryScreen() {
   const submitEntry = (request: ManualEntryRequest) => register(request)
 
   const handleRegistered = async (load: ManualLoadRecord) => {
-    showToast('Carga registrada', 'success')
+    showToast('Carga registrada exitosamente', 'success')
     setTab('history')
     try {
       await recordDemoAuditEntry({

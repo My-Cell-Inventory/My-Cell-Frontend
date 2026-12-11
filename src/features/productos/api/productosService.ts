@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { http } from '../../../shared/services/http'
 import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
+import { calculateSuggestedPrice } from '../utils/suggestedPrice'
 import type {
   PriceHistoryRecord,
   ProductCategory,
@@ -347,9 +348,7 @@ export async function getProductCost(productId: string, localId: string): Promis
     return {
       averageCost: product.averageCost,
       margin: product.margin,
-      suggestedPrice: product.margin === null
-        ? null
-        : Math.round(product.averageCost * (1 + product.margin / 100) / 100) * 100,
+      suggestedPrice: calculateSuggestedPrice(product.averageCost, product.margin),
     }
   }
   try {

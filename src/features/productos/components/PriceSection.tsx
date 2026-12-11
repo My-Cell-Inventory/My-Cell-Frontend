@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
 import type { ProductCost, ProductRecord } from '../types'
+import { calculateSuggestedPrice } from '../utils/suggestedPrice'
 
 interface PriceSectionProps {
   product?: ProductRecord
@@ -44,11 +44,10 @@ export function PriceSection({
   onSalePriceChange,
   onUseSuggested,
 }: PriceSectionProps) {
-  const suggestedPrice = useMemo(() => {
-    const averageCost = cost.data?.averageCost
-    if (averageCost === undefined || averageCost <= 0 || margin === null || margin < 0) return null
-    return Math.round(averageCost * (1 + margin / 100) / 100) * 100
-  }, [cost.data?.averageCost, margin])
+  const suggestedPrice = cost.data?.suggestedPrice !== undefined
+    && margin === cost.data.margin
+    ? cost.data.suggestedPrice
+    : calculateSuggestedPrice(cost.data?.averageCost, margin)
 
   const costMessage = !product
     ? 'Se define con la primera carga'
