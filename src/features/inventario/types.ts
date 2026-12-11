@@ -49,6 +49,14 @@ export interface InitialInventoryRecord extends InitialInventoryRequest {
   createdAt: string
 }
 
+export interface InventoryRecord {
+  productId: string
+  name: string
+  stock: number
+  averageCost: number
+  totalValue: number
+}
+
 export type ManualEntryField = 'supplierId' | 'documentNumber' | 'documentDate' | 'localId'
 export type ManualEntryLineField = 'productName' | 'categoryId' | 'quantity' | 'unitCost'
 

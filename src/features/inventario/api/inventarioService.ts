@@ -10,6 +10,7 @@ import {
 import type {
   InitialInventoryRecord,
   InitialInventoryRequest,
+  InventoryRecord,
   ManualEntryField,
   ManualEntryLineField,
   ManualEntryRequest,
@@ -93,6 +94,82 @@ export class InventarioServiceError extends Error {
     this.status = status
     this.fieldErrors = fieldErrors
     this.lineErrors = lineErrors
+  }
+}
+
+export async function listInventory(localId: string): Promise<InventoryRecord[]> {
+  if (!localId || localId === 'all') {
+    throw new InventarioServiceError('Selecciona un local para consultar el inventario.', 400)
+  }
+
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    const products = await listProducts(localId)
+    return products
+      .filter((product) => product.status === 'active')
+      .map((product) => {
+        const stock = product.stockByLocal?.[localId] ?? 0
+        return {
+          productId: product.id,
+          name: product.name,
+          stock,
+          averageCost: product.averageCost,
+          totalValue: stock * product.averageCost,
+        }
+      })
+      .filter((product) => product.stock > 0)
+  }
+
+  try {
+    const { data } = await http.get<unknown>('/inventario', {
+      params: { local: localId },
+      mycellSkipGlobalErrorToast: true,
+    })
+    if (!Array.isArray(data)) {
+      throw new InventarioServiceError('La respuesta del inventario no tiene un formato válido.', 500)
+    }
+
+    return data.map((item): InventoryRecord => {
+      if (!isRecord(item)) {
+        throw new InventarioServiceError('La respuesta del inventario no tiene un formato válido.', 500)
+      }
+      const productId = item.id_producto
+      if (
+        (typeof productId !== 'number' && typeof productId !== 'string')
+        || typeof item.nombre !== 'string'
+        || typeof item.stock !== 'number'
+        || !Number.isFinite(item.stock)
+        || item.stock < 0
+        || typeof item.costo_promedio !== 'number'
+        || !Number.isFinite(item.costo_promedio)
+        || item.costo_promedio < 0
+        || typeof item.valor_total !== 'number'
+        || !Number.isFinite(item.valor_total)
+        || item.valor_total < 0
+      ) {
+        throw new InventarioServiceError('La respuesta del inventario no tiene un formato válido.', 500)
+      }
+      return {
+        productId: String(productId),
+        name: item.nombre,
+        stock: item.stock,
+        averageCost: item.costo_promedio,
+        totalValue: item.valor_total,
+      }
+    })
+  } catch (error) {
+    if (error instanceof InventarioServiceError) throw error
+    if (axios.isAxiosError(error)) {
+      const status = error.response?.status ?? 500
+      const data = error.response?.data as { message?: unknown; detail?: unknown } | undefined
+      const message = typeof data?.message === 'string'
+        ? data.message
+        : typeof data?.detail === 'string'
+          ? data.detail
+          : 'No fue posible cargar el inventario.'
+      throw new InventarioServiceError(message, status)
+    }
+    throw new InventarioServiceError('No fue posible cargar el inventario.', 500)
   }
 }
 
