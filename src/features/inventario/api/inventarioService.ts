@@ -11,6 +11,7 @@ import type {
   InitialInventoryRecord,
   InitialInventoryRequest,
   InventoryRecord,
+  KardexMovement,
   ManualEntryField,
   ManualEntryLineField,
   ManualEntryRequest,
@@ -170,6 +171,70 @@ export async function listInventory(localId: string): Promise<InventoryRecord[]>
       throw new InventarioServiceError(message, status)
     }
     throw new InventarioServiceError('No fue posible cargar el inventario.', 500)
+  }
+}
+
+export async function listProductKardex(productId: string): Promise<KardexMovement[]> {
+  if (!productId) {
+    throw new InventarioServiceError('Selecciona un producto para consultar el kardex.', 400)
+  }
+
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    const loads = await listManualLoads()
+    return loads
+      .filter((load) => load.status !== 'cancelled')
+      .flatMap((load) => load.lines
+        .filter((line) => line.productId === productId)
+        .map((line) => ({
+          type: 'Entrada',
+          quantity: line.quantity,
+          recordedAt: load.createdAt,
+          origin: `Carga ${load.documentNumber || 'sin documento'} · ${load.supplierName}`,
+        })))
+      .sort((left, right) => right.recordedAt.localeCompare(left.recordedAt))
+  }
+
+  try {
+    const { data } = await http.get<unknown>(
+      `/inventario/${encodeURIComponent(productId)}/kardex`,
+      { mycellSkipGlobalErrorToast: true },
+    )
+    if (!Array.isArray(data)) {
+      throw new InventarioServiceError('La respuesta del kardex no tiene un formato válido.', 500)
+    }
+
+    return data.map((item): KardexMovement => {
+      if (
+        !isRecord(item)
+        || typeof item.tipo !== 'string'
+        || typeof item.cantidad !== 'number'
+        || !Number.isFinite(item.cantidad)
+        || typeof item.registrado_en !== 'string'
+        || typeof item.origen !== 'string'
+      ) {
+        throw new InventarioServiceError('La respuesta del kardex no tiene un formato válido.', 500)
+      }
+      return {
+        type: item.tipo,
+        quantity: item.cantidad,
+        recordedAt: item.registrado_en,
+        origin: item.origen,
+      }
+    })
+  } catch (error) {
+    if (error instanceof InventarioServiceError) throw error
+    if (axios.isAxiosError(error)) {
+      const status = error.response?.status ?? 500
+      const data = error.response?.data as { message?: unknown; detail?: unknown } | undefined
+      const message = typeof data?.message === 'string'
+        ? data.message
+        : typeof data?.detail === 'string'
+          ? data.detail
+          : 'No fue posible cargar el historial de movimientos.'
+      throw new InventarioServiceError(message, status)
+    }
+    throw new InventarioServiceError('No fue posible cargar el historial de movimientos.', 500)
   }
 }
 

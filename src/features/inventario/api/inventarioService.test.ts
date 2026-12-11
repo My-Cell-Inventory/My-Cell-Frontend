@@ -29,6 +29,7 @@ import {
   downloadLoadTemplate,
   listInventory,
   listManualLoads,
+  listProductKardex,
   listSuppliers,
   registerInitialInventory,
   registerManualEntry,
@@ -107,6 +108,42 @@ describe('manual inventory entry API', () => {
 
     request.get.mockResolvedValueOnce({ data: [{ id_producto: 41, nombre: 'Funda' }] })
     await expect(listInventory('local-2')).rejects.toMatchObject({ status: 500 })
+  })
+
+  it('loads and maps a product kardex', async () => {
+    request.get.mockResolvedValueOnce({
+      data: [{
+        tipo: 'Entrada',
+        cantidad: 3,
+        registrado_en: '2026-12-11T10:30:00Z',
+        origen: 'Carga REM-2318',
+      }],
+    })
+
+    await expect(listProductKardex('product-4')).resolves.toEqual([{
+      type: 'Entrada',
+      quantity: 3,
+      recordedAt: '2026-12-11T10:30:00Z',
+      origin: 'Carga REM-2318',
+    }])
+    expect(request.get).toHaveBeenCalledWith(
+      '/inventario/product-4/kardex',
+      { mycellSkipGlobalErrorToast: true },
+    )
+  })
+
+  it('surfaces kardex API errors and rejects malformed responses', async () => {
+    request.get.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 500, data: { message: 'Servicio no disponible' } },
+    })
+    await expect(listProductKardex('product-4')).rejects.toMatchObject({
+      status: 500,
+      message: 'Servicio no disponible',
+    })
+
+    request.get.mockResolvedValueOnce({ data: [{ tipo: 'Entrada' }] })
+    await expect(listProductKardex('product-4')).rejects.toMatchObject({ status: 500 })
   })
 
   it('registers initial inventory with the carga body type and local lines', async () => {

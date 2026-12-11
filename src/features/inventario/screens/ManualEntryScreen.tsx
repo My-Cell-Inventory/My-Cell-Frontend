@@ -9,6 +9,7 @@ import { recordDemoAuditEntry } from '../../users/api/usersService'
 import { CsvEntryForm } from '../components/CsvEntryForm'
 import { InitialInventoryForm } from '../components/InitialInventoryForm'
 import { ManualEntryForm } from '../components/ManualEntryForm'
+import { KardexModal } from '../components/KardexModal'
 import { useInventoryCategories } from '../hooks/useInventoryCategories'
 import { useInitialInventory } from '../hooks/useInitialInventory'
 import { useInventory } from '../hooks/useInventory'
@@ -98,6 +99,7 @@ export function ManualEntryScreen() {
   const [entryMode, setEntryMode] = useState<EntryMode>('manual')
   const [inventorySearch, setInventorySearch] = useState('')
   const [selectedLoad, setSelectedLoad] = useState<ManualLoadRecord>()
+  const [selectedKardexProduct, setSelectedKardexProduct] = useState<ProductRecord>()
   const {
     inventory,
     isLoading: isLoadingInventory,
@@ -317,6 +319,7 @@ export function ManualEntryScreen() {
                       <th>Garantía</th>
                       <th>Valor</th>
                       <th>Estado</th>
+                      <th>Acciones</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -349,6 +352,16 @@ export function ManualEntryScreen() {
                               {isLow ? 'Bajo mínimo' : 'Suficiente'}
                             </span>
                           </td>
+                          <td>
+                            <button
+                              className="button-secondary inventory-kardex-button"
+                              type="button"
+                              aria-label={`Ver kardex de ${product.name}`}
+                              onClick={() => setSelectedKardexProduct(product)}
+                            >
+                              Ver kardex
+                            </button>
+                          </td>
                         </tr>
                       )
                     })}
@@ -365,6 +378,7 @@ export function ManualEntryScreen() {
                       ))}
                       <th colSpan={5}>—</th>
                       <th>{formatCurrency(totalInventoryValue)}</th>
+                      <th />
                       <th />
                     </tr>
                   </tfoot>
@@ -400,6 +414,14 @@ export function ManualEntryScreen() {
                         <div><dt>Garantía</dt><dd>{product.warrantyDays} días</dd></div>
                         <div><dt>Valor total</dt><dd>{formatCurrency(inventoryValueByProduct(product))}</dd></div>
                       </dl>
+                      <button
+                        className="button-secondary inventory-kardex-button"
+                        type="button"
+                        aria-label={`Ver kardex de ${product.name}`}
+                        onClick={() => setSelectedKardexProduct(product)}
+                      >
+                        Ver kardex
+                      </button>
                     </article>
                   )
                 })}
@@ -620,6 +642,12 @@ export function ManualEntryScreen() {
               </footer>
             </section>
         </div>
+      )}
+      {selectedKardexProduct && (
+        <KardexModal
+          product={selectedKardexProduct}
+          onClose={() => setSelectedKardexProduct(undefined)}
+        />
       )}
     </section>
   )
