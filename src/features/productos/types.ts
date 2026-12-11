@@ -40,6 +40,7 @@ export interface ProductCost {
 
 export interface PriceHistoryRecord {
   id: string
+  productId?: string
   date: string
   userName: string
   productName: string

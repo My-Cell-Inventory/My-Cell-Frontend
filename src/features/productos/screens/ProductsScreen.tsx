@@ -15,6 +15,7 @@ import {
 } from '../api/productosService'
 import { CategoryFormDialog } from '../components/CategoryFormDialog'
 import { PendingProductCard } from '../components/PendingProductCard'
+import { PriceHistory } from '../components/PriceHistory'
 import { ProductFormDialog } from '../components/ProductFormDialog'
 import { useProductos } from '../hooks/useProductos'
 import type { ProductCategory, ProductFormValues, ProductRecord } from '../types'
@@ -53,7 +54,7 @@ export function ProductsScreen() {
   const { showToast } = useToast()
   const { locals, selectedLocalId } = useLocalSelection()
   const selectedLocalName = locals.find((local) => local.id === selectedLocalId)?.name
-  const { products, categories, history, isLoading, error, reload } = useProductos(selectedLocalId)
+  const { products, categories, isLoading, error, reload } = useProductos(selectedLocalId)
   const [tab, setTab] = useState<CatalogTab>('catalog')
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
@@ -622,27 +623,7 @@ export function ProductsScreen() {
           )}
         </section>
       ) : (
-        <div className="products-history-table">
-          {history.length === 0 ? (
-            <div className="products-empty-state"><p>Aún no hay cambios de precio o margen registrados.</p></div>
-          ) : (
-            <table className="products-table">
-              <thead><tr><th>Fecha</th><th>Usuario</th><th>Producto</th><th>Campo</th><th>Antes</th><th>Después</th></tr></thead>
-              <tbody>
-                {history.map((record) => (
-                  <tr key={record.id}>
-                    <td>{new Date(record.date).toLocaleString('es-CO')}</td>
-                    <td>{record.userName}</td>
-                    <td><strong>{record.productName}</strong></td>
-                    <td>{record.field}</td>
-                    <td>{typeof record.before === 'number' ? formatCurrency(record.before) : record.before ?? '—'}</td>
-                    <td>{typeof record.after === 'number' ? formatCurrency(record.after) : record.after ?? '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
+        <PriceHistory products={products} />
       )}
 
       {isFormOpen && (
