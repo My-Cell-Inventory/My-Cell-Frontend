@@ -7,14 +7,16 @@ import { useProductos } from '../../productos/hooks/useProductos'
 import type { ProductRecord } from '../../productos/types'
 import { recordDemoAuditEntry } from '../../users/api/usersService'
 import { CsvEntryForm } from '../components/CsvEntryForm'
+import { InitialInventoryForm } from '../components/InitialInventoryForm'
 import { ManualEntryForm } from '../components/ManualEntryForm'
 import { useInventoryCategories } from '../hooks/useInventoryCategories'
+import { useInitialInventory } from '../hooks/useInitialInventory'
 import { useManualEntry } from '../hooks/useManualEntry'
 import { useProveedores } from '../hooks/useProveedores'
 import type { ManualEntryRequest, ManualLoadRecord } from '../types'
 
 type InventoryTab = 'inventory' | 'register' | 'history'
-type EntryMode = 'manual' | 'csv'
+type EntryMode = 'manual' | 'csv' | 'initial'
 
 function formatCurrency(value: number) {
   return new Intl.NumberFormat('es-CO', {
@@ -88,6 +90,7 @@ export function ManualEntryScreen() {
     loadsError,
     reloadLoads,
   } = useManualEntry()
+  const { register: registerInitial, isSubmitting: isSubmittingInitial } = useInitialInventory()
   const [tab, setTab] = useState<InventoryTab>(() => (
     searchParams.get('tab') === 'register' ? 'register' : 'inventory'
   ))
@@ -132,6 +135,7 @@ export function ManualEntryScreen() {
   ), 0)
 
   const submitEntry = (request: ManualEntryRequest) => register(request)
+  const submitInitialInventory = (request: Parameters<typeof registerInitial>[0]) => registerInitial(request)
 
   const handleRegistered = async (load: ManualLoadRecord) => {
     showToast('Carga registrada exitosamente', 'success')
@@ -148,6 +152,24 @@ export function ManualEntryScreen() {
       await reloadLoads()
     } catch {
       showToast('Carga registrada, pero no se pudo actualizar el inventario mostrado.', 'error')
+    }
+  }
+
+  const handleInitialInventoryRegistered = async (record: Awaited<ReturnType<typeof registerInitial>>) => {
+    showToast('Inventario inicial registrado', 'success')
+    setEntryMode('manual')
+    setTab('inventory')
+    try {
+      await recordDemoAuditEntry({
+        userName: user.name,
+        userRole: user.role,
+        store: record.localName,
+        action: 'Inventario',
+        detail: `Registró el inventario inicial de ${record.localName} con ${record.lines.length} productos`,
+      })
+      await reloadProducts()
+    } catch {
+      showToast('Inventario inicial registrado, pero no se pudo actualizar el inventario mostrado.', 'error')
     }
   }
 
@@ -432,7 +454,19 @@ export function ManualEntryScreen() {
             )
             : (
               <>
-                {entryMode === 'manual' ? (
+                {entryMode === 'initial' ? (
+                  <InitialInventoryForm
+                    products={products}
+                    locals={locals}
+                    selectedLocalId={selectedLocalId}
+                    isSubmitting={isSubmittingInitial}
+                    onRegister={submitInitialInventory}
+                    onRegistered={(record) => void handleInitialInventoryRegistered(record)}
+                    onCancel={() => setTab('inventory')}
+                    onSelectManual={() => setEntryMode('manual')}
+                    onSelectCsv={() => setEntryMode('csv')}
+                  />
+                ) : entryMode === 'manual' ? (
                   <ManualEntryForm
                     suppliers={suppliers}
                     products={products.filter((product) => product.status === 'active')}
@@ -444,6 +478,7 @@ export function ManualEntryScreen() {
                     onRegistered={(load) => void handleRegistered(load)}
                     onCancel={() => setTab('inventory')}
                     onSelectCsv={() => setEntryMode('csv')}
+                    onSelectInitial={() => setEntryMode('initial')}
                   />
                 ) : (
                   <CsvEntryForm
@@ -457,6 +492,7 @@ export function ManualEntryScreen() {
                     onRegister={submitEntry}
                     onRegistered={(load) => void handleRegistered(load)}
                     onSelectManual={() => setEntryMode('manual')}
+                    onSelectInitial={() => setEntryMode('initial')}
                   />
                 )}
               </>

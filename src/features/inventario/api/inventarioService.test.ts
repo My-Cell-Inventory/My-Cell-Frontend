@@ -29,6 +29,7 @@ import {
   downloadLoadTemplate,
   listManualLoads,
   listSuppliers,
+  registerInitialInventory,
   registerManualEntry,
   uploadCsvPreview,
 } from './inventarioService'
@@ -73,6 +74,58 @@ describe('manual inventory entry API', () => {
       { id: '8', name: 'Distribuidora Móvil Plus' },
     ])
     expect(request.get).toHaveBeenCalledWith('/proveedores')
+  })
+
+  it('registers initial inventory with the carga body type and local lines', async () => {
+    request.post.mockResolvedValueOnce({ data: { id_carga: 88 } })
+    const initialRequest = {
+      localId: 'local-2',
+      localName: 'Local Centro',
+      lines: [{
+        productId: 'product-4',
+        productName: 'Funda iPhone',
+        categoryName: 'Fundas',
+        quantity: 20,
+        unitCost: 4000,
+      }],
+    }
+
+    await expect(registerInitialInventory(initialRequest)).resolves.toMatchObject({
+      id: '88',
+      localId: 'local-2',
+      totalCost: 80000,
+    })
+    expect(request.post).toHaveBeenCalledWith('/cargas', {
+      tipo: 'inventario_inicial',
+      id_local: 'local-2',
+      lineas: [{
+        id_producto: 'product-4',
+        cantidad: 20,
+        costo_unitario: 4000,
+      }],
+    }, { mycellSkipGlobalErrorToast: true })
+  })
+
+  it('maps duplicate initial inventory to the required message', async () => {
+    request.post.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 409 },
+    })
+
+    await expect(registerInitialInventory({
+      localId: 'local-2',
+      localName: 'Local Centro',
+      lines: [{
+        productId: 'product-4',
+        productName: 'Funda iPhone',
+        categoryName: 'Fundas',
+        quantity: 20,
+        unitCost: 4000,
+      }],
+    })).rejects.toMatchObject({
+      status: 409,
+      message: 'Este local ya tiene inventario inicial.',
+    })
   })
 
   it('downloads the load template as a CSV blob', async () => {
