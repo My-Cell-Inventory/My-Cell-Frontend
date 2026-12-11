@@ -1,5 +1,5 @@
 import { useUserModules } from '../hooks/useUserModules'
-import { canAssignModules, canManageUsers } from '../access/userAccess'
+import { canAssignModules } from '../access/userAccess'
 import { permissionModules } from '../types'
 import type { ManagedUser } from '../types'
 import type { AuthUser } from '../../../shared/types/auth'
@@ -17,7 +17,7 @@ export function ModulePermissionsDialog({
   onCancel,
   onSaved,
 }: ModulePermissionsDialogProps) {
-  const canManage = canManageUsers(actor) && actor.id !== userId
+  const canManage = actor.role === 'DUEÑO_PRINCIPAL' && actor.id !== userId
   const {
     targetUser,
     modules,
@@ -79,9 +79,8 @@ export function ModulePermissionsDialog({
             <div className="module-permissions-message" role="alert">
               <strong>No tienes permiso</strong>
               <p>
-                Solo el Dueño Principal o un Dueño secundario con permiso de usuarios puede
-                asignar módulos a otro Dueño secundario. No puedes cambiar los módulos del
-                Dueño Principal ni los tuyos.
+                Solo el Dueño Principal puede asignar módulos a otro Dueño secundario. No puedes
+                cambiar los módulos del Dueño Principal ni los tuyos.
               </p>
               <button className="button-secondary" type="button" onClick={onCancel}>
                 Cerrar

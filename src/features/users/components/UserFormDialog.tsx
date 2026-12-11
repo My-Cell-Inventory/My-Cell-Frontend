@@ -36,7 +36,7 @@ function createInitialValues(actor: AuthUser, user?: ManagedUser): UserFormValue
       actor.role === 'DUEÑO_PRINCIPAL' ? [] : managerModules
     ),
     assignedStore: user?.assignedStore ?? '',
-    assignedStoreId: '',
+    assignedStoreId: user?.assignedStoreId ?? '',
     acceptedAge: Boolean(user),
   }
 }
@@ -77,7 +77,10 @@ export function UserFormDialog({
     && values.role === 'DUEÑO_SECUNDARIO'
   const localOptions = locals.filter((local) => (
     local.status === 'active'
-    || (isEditing && local.name === user?.assignedStore)
+    || (isEditing && (
+      local.id === user?.assignedStoreId
+      || local.name === user?.assignedStore
+    ))
   ))
   const selectedLocalId = values.assignedStoreId
     || localOptions.find((local) => local.name === values.assignedStore)?.id

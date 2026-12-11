@@ -403,7 +403,7 @@ export function UsersPermissionsScreen() {
         <span aria-hidden="true">ⓘ</span>
         {actor.role === 'DUEÑO_PRINCIPAL'
           ? 'El Dueño Principal puede editar su información y gestionar los demás usuarios; sus módulos y estado no se modifican desde aquí.'
-          : 'Con permiso de usuarios puedes editar encargados y Dueños secundarios; el perfil del Principal solo lo puede editar él. Puedes asignar módulos únicamente a otros Dueños secundarios.'}
+          : 'Con permiso de usuarios puedes editar encargados y Dueños secundarios; solo el Dueño Principal puede asignar módulos.'}
         {' '}Los vendedores se registran en Locales y vendedores.
       </p>
 

@@ -95,7 +95,7 @@ export function RecoverPasswordStep3({
       </form>
       <p className="session-note">
         <span aria-hidden="true">◈</span>
-        La sesión se cierra automáticamente por inactividad.
+        Al guardar, podrás iniciar sesión con tu nueva contraseña.
       </p>
     </section>
   )

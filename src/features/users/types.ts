@@ -11,6 +11,7 @@ export interface ManagedUser {
   role: AuthRole
   enabledModules: string[]
   assignedStore: string | null
+  assignedStoreId?: string
   status: ManagedUserStatus
 }
 

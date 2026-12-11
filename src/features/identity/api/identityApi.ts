@@ -10,14 +10,29 @@ interface ApiLoginResponse {
   token: string
   expira_en?: string
   expires_at?: string
-  usuario: {
-    id_usuario: number | string
-    nombres: string
-    apellidos: string
-    rol: 'dueno' | 'dueno_principal' | 'dueno_secundario' | 'encargado'
-    tipo_dueno?: 'principal' | 'secundario'
-    modulos: string[]
-  }
+  usuario: ApiIdentityProfile
+}
+
+interface ApiIdentityProfile {
+  id_usuario: number | string
+  numero_documento?: string
+  nombres: string
+  apellidos: string
+  rol: 'dueno' | 'dueno_principal' | 'dueno_secundario' | 'encargado'
+  tipo_dueno?: 'principal' | 'secundario'
+  modulos: string[]
+}
+
+interface ApiCurrentUserResponse {
+  usuario: ApiIdentityProfile
+  expira_en?: string
+  expires_at?: string
+}
+
+interface ApiRefreshResponse {
+  access_token: string
+  expira_en?: string
+  expires_at?: string
 }
 
 export class IdentityApiError extends Error {
@@ -56,12 +71,21 @@ async function loginWithDemo(payload: LoginRequest): Promise<LoginResponse> {
 }
 
 function mapApiProfile(
-  user: ApiLoginResponse['usuario'],
+  user: ApiIdentityProfile,
   documentNumber: string,
 ): IdentityProfile {
+  if (
+    (typeof user.id_usuario !== 'string' && typeof user.id_usuario !== 'number')
+    || typeof user.nombres !== 'string'
+    || typeof user.apellidos !== 'string'
+    || !Array.isArray(user.modulos)
+    || !user.modulos.every((module) => typeof module === 'string')
+  ) {
+    throw new IdentityApiError('La respuesta del perfil no tiene un formato válido.', 500)
+  }
   return {
     id: String(user.id_usuario),
-    documentNumber,
+    documentNumber: user.numero_documento ?? documentNumber,
     name: [user.nombres, user.apellidos].filter(Boolean).join(' '),
     role: user.rol === 'encargado'
       ? 'ENCARGADO'
@@ -87,6 +111,39 @@ export const identityApi = {
       token: data.token,
       expiresAt: data.expira_en ?? data.expires_at,
       usuario: mapApiProfile(data.usuario, payload.numeroDocumento),
+    }
+  },
+
+  async currentUser(documentNumber: string): Promise<{
+    usuario: IdentityProfile
+    expiresAt?: string
+  }> {
+    if (isDemoAuthEnabled) {
+      throw new IdentityApiError('La consulta de sesión no está disponible en modo demo.', 400)
+    }
+
+    const { data } = await http.get<ApiCurrentUserResponse>('/auth/me')
+    if (!data?.usuario) {
+      throw new IdentityApiError('La respuesta del perfil no tiene un formato válido.', 500)
+    }
+    return {
+      usuario: mapApiProfile(data.usuario, documentNumber),
+      expiresAt: data.expira_en ?? data.expires_at,
+    }
+  },
+
+  async refreshSession(): Promise<{ token: string; expiresAt?: string }> {
+    if (isDemoAuthEnabled) {
+      throw new IdentityApiError('La renovación de sesión no está disponible en modo demo.', 400)
+    }
+
+    const { data } = await http.post<ApiRefreshResponse>('/auth/refresh')
+    if (!data?.access_token) {
+      throw new IdentityApiError('El servidor no devolvió un token renovado.', 500)
+    }
+    return {
+      token: data.access_token,
+      expiresAt: data.expira_en ?? data.expires_at,
     }
   },
 

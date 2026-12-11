@@ -148,6 +148,7 @@ interface ApiManagedUser {
   rol: 'dueno' | 'dueno_principal' | 'dueno_secundario' | 'encargado'
   tipo_dueno?: 'principal' | 'secundario'
   modulos?: string[]
+  id_local?: string | number | null
   local_asignado?: string | null
   estado?: 'activo' | 'inactivo'
 }
@@ -293,6 +294,9 @@ function mapApiUser(user: ApiManagedUser): ManagedUser {
     role: mapApiRole(user),
     enabledModules: user.modulos ?? [],
     assignedStore: user.local_asignado ?? null,
+    assignedStoreId: user.id_local === undefined || user.id_local === null
+      ? undefined
+      : String(user.id_local),
     status: user.estado === 'inactivo' ? 'inactive' : 'active',
   }
 }
@@ -557,6 +561,7 @@ export async function createManagedUser(values: UserFormValues): Promise<Managed
         ? values.enabledModules
         : ['catalog', 'sales', 'cash', 'after-sales', 'stock-control'],
       assignedStore: values.role === 'ENCARGADO' ? values.assignedStore : null,
+      assignedStoreId: values.role === 'ENCARGADO' ? values.assignedStoreId : undefined,
       status: 'active',
     }
 
@@ -594,6 +599,7 @@ export async function createManagedUser(values: UserFormValues): Promise<Managed
       role: values.role,
       enabledModules: values.role === 'DUEÑO_SECUNDARIO' ? values.enabledModules : [],
       assignedStore: values.role === 'ENCARGADO' ? values.assignedStore : null,
+      assignedStoreId: values.role === 'ENCARGADO' ? values.assignedStoreId : undefined,
       status: 'active',
     }
   } catch (error) {
@@ -619,6 +625,7 @@ export async function updateManagedUser(
     email: values.email.trim().toLowerCase(),
     enabledModules: user.enabledModules,
     assignedStore: user.role === 'ENCARGADO' ? values.assignedStore : null,
+    assignedStoreId: user.role === 'ENCARGADO' ? selectedLocal?.id : undefined,
     status: user.role === 'ENCARGADO' && selectedLocal ? 'active' : user.status,
   }
 

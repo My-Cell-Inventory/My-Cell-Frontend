@@ -44,13 +44,20 @@ export function useSessionTimeout({ enabled, expiresAt, onExpire }: SessionTimeo
   const [timeoutState, setTimeoutState] = useState(() =>
     getTimeoutState(readLastActivity(), getTokenExpiry(expiresAt)),
   )
+  const [isExtending, setIsExtending] = useState(false)
+  const [extendError, setExtendError] = useState('')
   const lastActivityRef = useRef(readLastActivity())
   const onExpireRef = useRef(onExpire)
   const hasExpiredRef = useRef(false)
+  const isWarningRef = useRef(timeoutState.isWarning)
 
   useEffect(() => {
     onExpireRef.current = onExpire
   }, [onExpire])
+
+  useEffect(() => {
+    isWarningRef.current = timeoutState.isWarning
+  }, [timeoutState.isWarning])
 
   useEffect(() => {
     if (!enabled) return
@@ -62,6 +69,7 @@ export function useSessionTimeout({ enabled, expiresAt, onExpire }: SessionTimeo
 
     const updateCountdown = () => {
       const nextState = getTimeoutState(lastActivityRef.current, tokenExpiry)
+      isWarningRef.current = nextState.isWarning
       setTimeoutState(nextState)
 
       if (nextState.secondsRemaining === 0 && !hasExpiredRef.current) {
@@ -71,6 +79,7 @@ export function useSessionTimeout({ enabled, expiresAt, onExpire }: SessionTimeo
     }
 
     const recordActivity = () => {
+      if (isWarningRef.current) return
       const now = Date.now()
       if (now >= tokenExpiry) {
         updateCountdown()
@@ -111,14 +120,26 @@ export function useSessionTimeout({ enabled, expiresAt, onExpire }: SessionTimeo
     }
   }, [enabled, expiresAt])
 
-  const extendSession = useCallback(() => {
-    const now = Date.now()
-    if (now >= getTokenExpiry(expiresAt)) return
+  const extendSession = useCallback(async (renewSession: () => Promise<void>) => {
+    if (isExtending) return
+    setIsExtending(true)
+    setExtendError('')
+    try {
+      await renewSession()
+    } catch (error) {
+      setExtendError(error instanceof Error ? error.message : 'No fue posible renovar la sesión. Inténtalo de nuevo.')
+      setIsExtending(false)
+      return
+    }
 
+    const now = Date.now()
     lastActivityRef.current = now
     localStorage.setItem(SESSION_ACTIVITY_STORAGE_KEY, String(now))
-    setTimeoutState(getTimeoutState(now, getTokenExpiry(expiresAt)))
-  }, [expiresAt])
+    const nextState = getTimeoutState(now, getTokenExpiry(expiresAt))
+    isWarningRef.current = nextState.isWarning
+    setTimeoutState(nextState)
+    setIsExtending(false)
+  }, [expiresAt, isExtending])
 
-  return { ...timeoutState, extendSession }
+  return { ...timeoutState, extendSession, isExtending, extendError }
 }

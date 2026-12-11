@@ -1,12 +1,13 @@
-import type { ToastVariant } from './toast-context'
+import type { ToastAction, ToastVariant } from './toast-context'
 
 interface ToastProps {
   message: string
   variant?: ToastVariant
   onDismiss?: () => void
+  action?: ToastAction
 }
 
-export function Toast({ message, variant = 'error', onDismiss }: ToastProps) {
+export function Toast({ message, variant = 'error', onDismiss, action }: ToastProps) {
   return (
     <div
       className={`toast toast-${variant}`}
@@ -16,6 +17,15 @@ export function Toast({ message, variant = 'error', onDismiss }: ToastProps) {
         {variant === 'success' ? '✓' : '!'}
       </span>
       <span className="toast-message">{message}</span>
+      {action && (
+        <button
+          className="toast-action"
+          type="button"
+          onClick={action.onClick}
+        >
+          {action.label}
+        </button>
+      )}
       {onDismiss && (
         <button
           className="toast-dismiss"
