@@ -5,6 +5,7 @@ import {
   deleteCategory,
   getProductCost,
   listCategories,
+  listPendingProducts,
   listPriceHistory,
   listProducts,
   ProductosServiceError,
@@ -39,6 +40,12 @@ describe('productos service', () => {
     const [products, categories] = await Promise.all([listProducts(), listCategories()])
     expect(products.length).toBeGreaterThan(0)
     expect(categories.length).toBeGreaterThan(0)
+  })
+
+  it('lists only active products without a sale price as pending', async () => {
+    await expect(listPendingProducts()).resolves.toMatchObject([
+      { id: 'demo-product-8', status: 'active', salePrice: null },
+    ])
   })
 
   it('loads the cost for a product and selected local', async () => {

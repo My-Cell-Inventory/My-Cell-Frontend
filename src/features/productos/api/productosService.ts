@@ -274,6 +274,30 @@ export async function listProducts(localId = 'all'): Promise<ProductRecord[]> {
   }
 }
 
+export async function listPendingProducts(localId = 'all'): Promise<ProductRecord[]> {
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    return readProducts().filter((product) => product.status === 'active' && product.salePrice === null)
+  }
+  try {
+    const { data } = await http.get<ApiProduct[]>('/productos', {
+      params: {
+        pendientes: true,
+        ...(localId !== 'all' ? { local: localId } : {}),
+      },
+    })
+    if (!Array.isArray(data)) {
+      throw new ProductosServiceError('La respuesta de productos pendientes no tiene un formato válido.', 500)
+    }
+    return data
+      .map((product) => mapProduct(product, localId === 'all' ? undefined : localId))
+      .filter((product) => product.status === 'active' && product.salePrice === null)
+  } catch (error) {
+    if (error instanceof ProductosServiceError) throw error
+    throw getApiError(error, 'No fue posible cargar los productos pendientes.')
+  }
+}
+
 export async function getProductCost(productId: string, localId: string): Promise<ProductCost> {
   if (!productId || !localId || localId === 'all') {
     throw new ProductosServiceError('Selecciona un local para consultar el costo.', 400)

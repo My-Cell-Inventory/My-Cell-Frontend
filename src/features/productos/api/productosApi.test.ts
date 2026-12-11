@@ -10,9 +10,9 @@ vi.mock('../../identity/demo/isDemoAuthEnabled', () => ({
   isDemoAuthEnabled: false,
 }))
 
-import { ProductosServiceError, listPriceHistory } from './productosService'
+import { ProductosServiceError, listPendingProducts, listPriceHistory } from './productosService'
 
-describe('product price history API', () => {
+describe('product API queries', () => {
   beforeEach(() => {
     request.mockReset()
   })
@@ -50,6 +50,58 @@ describe('product price history API', () => {
     await expect(listPriceHistory('producto-1')).rejects.toMatchObject({
       status: 500,
       message: 'Error del servidor',
+    })
+  })
+
+  it('requests pending products for the selected local', async () => {
+    request.mockResolvedValueOnce({
+      data: [
+        {
+          id_producto: 31,
+          nombre: 'Producto sin precio',
+          id_categoria: 7,
+          categoria: 'Accesorios',
+          costo_promedio: 10000,
+          margen: 120,
+          precio_venta: null,
+          stock_minimo: 3,
+          dias_garantia: 30,
+          stock_total: 4,
+          activo: true,
+        },
+        {
+          id_producto: 32,
+          nombre: 'Producto disponible',
+          id_categoria: 7,
+          categoria: 'Accesorios',
+          costo_promedio: 10000,
+          margen: 120,
+          precio_venta: 20000,
+          stock_minimo: 3,
+          dias_garantia: 30,
+          stock_total: 4,
+          activo: true,
+        },
+      ],
+    })
+
+    await expect(listPendingProducts('local-7')).resolves.toMatchObject([
+      { id: '31', name: 'Producto sin precio', salePrice: null },
+    ])
+    expect(request).toHaveBeenCalledWith('/productos', {
+      params: { pendientes: true, local: 'local-7' },
+    })
+  })
+
+  it('surfaces pending-list server errors', async () => {
+    request.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 500, data: { message: 'No se pudo consultar pendientes' } },
+    })
+
+    await expect(listPendingProducts()).rejects.toMatchObject({
+      status: 500,
+      message: 'No se pudo consultar pendientes',
     })
   })
 
