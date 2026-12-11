@@ -1,0 +1,542 @@
+import axios from 'axios'
+import { http } from '../../../shared/services/http'
+import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
+import type {
+  PriceHistoryRecord,
+  ProductCategory,
+  ProductFormValues,
+  ProductRecord,
+  ProductStatus,
+} from '../types'
+
+const productsStorageKey = 'mycell_demo_products'
+const categoriesStorageKey = 'mycell_demo_product_categories'
+const historyStorageKey = 'mycell_demo_price_history'
+const demoDelayMs = 250
+
+const initialCategories: ProductCategory[] = [
+  { id: 'cat-fundas', name: 'Fundas', defaultMargin: 150 },
+  { id: 'cat-protectores', name: 'Protectores', defaultMargin: 200 },
+  { id: 'cat-cargadores', name: 'Cargadores', defaultMargin: 90 },
+  { id: 'cat-cables', name: 'Cables', defaultMargin: 120 },
+  { id: 'cat-audio', name: 'Audio', defaultMargin: 100 },
+  { id: 'cat-accesorios', name: 'Accesorios', defaultMargin: 140 },
+]
+
+const initialProducts: ProductRecord[] = [
+  { id: 'demo-product-1', name: 'Funda iPhone 14 negra', categoryId: 'cat-fundas', categoryName: 'Fundas', averageCost: 4500, margin: 167, salePrice: 12000, minimumStock: 10, warrantyDays: 30, stockTotal: 42, status: 'active', hasMovements: true },
+  { id: 'demo-product-2', name: 'Funda Samsung A54 transparente', categoryId: 'cat-fundas', categoryName: 'Fundas', averageCost: 3800, margin: 161, salePrice: 9900, minimumStock: 10, warrantyDays: 30, stockTotal: 21, status: 'active', hasMovements: true },
+  { id: 'demo-product-3', name: 'Vidrio templado iPhone 13', categoryId: 'cat-protectores', categoryName: 'Protectores', averageCost: 2500, margin: 220, salePrice: 8000, minimumStock: 15, warrantyDays: 15, stockTotal: 72, status: 'active', hasMovements: true },
+  { id: 'demo-product-4', name: 'Vidrio templado Samsung A14', categoryId: 'cat-protectores', categoryName: 'Protectores', averageCost: 2200, margin: 218, salePrice: 7000, minimumStock: 15, warrantyDays: 15, stockTotal: 34, status: 'active', hasMovements: true },
+  { id: 'demo-product-5', name: 'Cargador rápido 20W USB-C', categoryId: 'cat-cargadores', categoryName: 'Cargadores', averageCost: 18000, margin: 94, salePrice: 35000, minimumStock: 5, warrantyDays: 90, stockTotal: 15, status: 'active', hasMovements: true },
+  { id: 'demo-product-6', name: 'Cable USB-C a Lightning 1 m', categoryId: 'cat-cables', categoryName: 'Cables', averageCost: 6500, margin: 131, salePrice: 15000, minimumStock: 8, warrantyDays: 60, stockTotal: 34, status: 'active', hasMovements: true },
+  { id: 'demo-product-7', name: 'Audífonos Bluetooth TWS Pro', categoryId: 'cat-audio', categoryName: 'Audio', averageCost: 32000, margin: 103, salePrice: 65000, minimumStock: 4, warrantyDays: 180, stockTotal: 12, status: 'active', hasMovements: true },
+  { id: 'demo-product-8', name: 'Power bank 10.000 mAh', categoryId: 'cat-cargadores', categoryName: 'Cargadores', averageCost: 38000, margin: null, salePrice: null, minimumStock: 3, warrantyDays: 180, stockTotal: 9, status: 'active', hasMovements: false },
+]
+
+export class ProductosServiceError extends Error {
+  readonly status: number
+  readonly fieldErrors: Partial<Record<'name' | 'categoryId' | 'margin' | 'salePrice' | 'minimumStock' | 'warrantyDays', string>>
+
+  constructor(
+    message: string,
+    status: number,
+    fieldErrors: Partial<Record<'name' | 'categoryId' | 'margin' | 'salePrice' | 'minimumStock' | 'warrantyDays', string>> = {},
+  ) {
+    super(message)
+    this.name = 'ProductosServiceError'
+    this.status = status
+    this.fieldErrors = fieldErrors
+  }
+}
+
+function waitForDemo() {
+  return new Promise<void>((resolve) => window.setTimeout(resolve, demoDelayMs))
+}
+
+function readJson<T>(key: string, fallback: T[], isValid: (value: unknown) => value is T): T[] {
+  try {
+    const stored = localStorage.getItem(key)
+    if (!stored) return fallback
+    const parsed: unknown = JSON.parse(stored)
+    return Array.isArray(parsed) && parsed.every(isValid) ? parsed : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function isCategory(value: unknown): value is ProductCategory {
+  if (!value || typeof value !== 'object') return false
+  const item = value as Partial<ProductCategory>
+  return typeof item.id === 'string' && typeof item.name === 'string' && typeof item.defaultMargin === 'number'
+}
+
+function isProduct(value: unknown): value is ProductRecord {
+  if (!value || typeof value !== 'object') return false
+  const item = value as Partial<ProductRecord>
+  return typeof item.id === 'string'
+    && typeof item.name === 'string'
+    && typeof item.categoryId === 'string'
+    && typeof item.categoryName === 'string'
+    && typeof item.averageCost === 'number'
+    && (item.margin === null || typeof item.margin === 'number')
+    && (item.salePrice === null || typeof item.salePrice === 'number')
+    && typeof item.minimumStock === 'number'
+    && typeof item.warrantyDays === 'number'
+    && typeof item.stockTotal === 'number'
+    && (item.status === 'active' || item.status === 'inactive')
+    && typeof item.hasMovements === 'boolean'
+}
+
+function isHistory(value: unknown): value is PriceHistoryRecord {
+  if (!value || typeof value !== 'object') return false
+  const item = value as Partial<PriceHistoryRecord>
+  return typeof item.id === 'string'
+    && typeof item.date === 'string'
+    && typeof item.userName === 'string'
+    && typeof item.productName === 'string'
+    && (item.field === 'Precio' || item.field === 'Margen')
+}
+
+function readProducts() {
+  return readJson(productsStorageKey, initialProducts, isProduct)
+}
+
+function readCategories() {
+  return readJson(categoriesStorageKey, initialCategories, isCategory)
+}
+
+function readHistory() {
+  return readJson(historyStorageKey, [], isHistory)
+}
+
+function writeProducts(products: ProductRecord[]) {
+  localStorage.setItem(productsStorageKey, JSON.stringify(products))
+}
+
+function writeHistory(history: PriceHistoryRecord[]) {
+  localStorage.setItem(historyStorageKey, JSON.stringify(history))
+}
+
+function normalizeName(name: string) {
+  return name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLocaleLowerCase()
+}
+
+function getApiError(
+  error: unknown,
+  fallback: string,
+  duplicateNameMessage = 'Ya existe un producto con ese nombre.',
+): ProductosServiceError {
+  if (axios.isAxiosError(error)) {
+    const status = error.response?.status ?? 500
+    const data = error.response?.data as { message?: unknown; detail?: unknown; errors?: unknown } | undefined
+    const message = typeof data?.message === 'string'
+      ? data.message
+      : typeof data?.detail === 'string'
+        ? data.detail
+        : fallback
+    const fields: ProductosServiceError['fieldErrors'] = {}
+    const rawErrors = data?.errors
+    if (rawErrors && typeof rawErrors === 'object') {
+      const fieldMap: Record<string, keyof typeof fields> = {
+        nombre: 'name',
+        name: 'name',
+        id_categoria: 'categoryId',
+        categoria: 'categoryId',
+        margen: 'margin',
+        precio_venta: 'salePrice',
+        stock_minimo: 'minimumStock',
+        dias_garantia: 'warrantyDays',
+      }
+      Object.entries(rawErrors).forEach(([field, value]) => {
+        const key = fieldMap[field]
+        const detail = Array.isArray(value) ? value[0] : value
+        if (key && typeof detail === 'string') fields[key] = detail
+      })
+    }
+    if (status === 409 && !fields.name) {
+      fields.name = duplicateNameMessage
+    }
+    return new ProductosServiceError(message, status, fields)
+  }
+  return new ProductosServiceError(fallback, 500)
+}
+
+interface ApiCategory {
+  id_categoria: string | number
+  nombre: string
+  margen_defecto?: number
+}
+
+interface ApiProduct {
+  id_producto: string | number
+  nombre: string
+  id_categoria?: string | number
+  categoria?: string | { id_categoria?: string | number; nombre?: string }
+  costo_promedio?: number
+  margen?: number | null
+  precio_venta?: number | null
+  stock_minimo?: number
+  dias_garantia?: number
+  stock_total?: number
+  activo: boolean
+  tiene_movimientos?: boolean
+}
+
+function mapCategory(category: ApiCategory): ProductCategory {
+  return {
+    id: String(category.id_categoria),
+    name: category.nombre,
+    defaultMargin: category.margen_defecto ?? 100,
+  }
+}
+
+function mapProduct(product: ApiProduct): ProductRecord {
+  const category = typeof product.categoria === 'object'
+    ? product.categoria
+    : undefined
+  const categoryId = product.id_categoria ?? category?.id_categoria
+  const categoryName = typeof product.categoria === 'string'
+    ? product.categoria
+    : category?.nombre ?? ''
+  return {
+    id: String(product.id_producto),
+    name: product.nombre,
+    categoryId: categoryId === undefined ? '' : String(categoryId),
+    categoryName,
+    averageCost: product.costo_promedio ?? 0,
+    margin: product.margen ?? null,
+    salePrice: product.precio_venta ?? null,
+    minimumStock: product.stock_minimo ?? 0,
+    warrantyDays: product.dias_garantia ?? 0,
+    stockTotal: product.stock_total ?? 0,
+    status: product.activo ? 'active' : 'inactive',
+    hasMovements: product.tiene_movimientos ?? false,
+  }
+}
+
+export async function listProducts(): Promise<ProductRecord[]> {
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    return readProducts()
+  }
+  try {
+    const { data } = await http.get<ApiProduct[]>('/productos')
+    if (!Array.isArray(data)) throw new ProductosServiceError('La respuesta de productos no tiene un formato válido.', 500)
+    return data.map(mapProduct)
+  } catch (error) {
+    if (error instanceof ProductosServiceError) throw error
+    throw getApiError(error, 'No fue posible cargar los productos.')
+  }
+}
+
+export async function listCategories(): Promise<ProductCategory[]> {
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    return readCategories()
+  }
+  try {
+    const { data } = await http.get<ApiCategory[]>('/categorias')
+    if (!Array.isArray(data)) throw new ProductosServiceError('La respuesta de categorías no tiene un formato válido.', 500)
+    return data.map(mapCategory)
+  } catch (error) {
+    if (error instanceof ProductosServiceError) throw error
+    throw getApiError(error, 'No fue posible cargar las categorías.')
+  }
+}
+
+export async function createCategory(name: string): Promise<ProductCategory> {
+  const normalizedName = name.trim().replace(/\s+/g, ' ')
+  if (!normalizedName) {
+    throw new ProductosServiceError('Escribe el nombre de la categoría.', 400, { name: 'Escribe el nombre de la categoría.' })
+  }
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    const categories = readCategories()
+    if (categories.some((category) => normalizeName(category.name) === normalizeName(normalizedName))) {
+      throw new ProductosServiceError('Ya existe una categoría con ese nombre.', 409, { name: 'Ya existe una categoría con ese nombre.' })
+    }
+    const created = {
+      id: `demo-category-${Date.now()}`,
+      name: normalizedName,
+      defaultMargin: 100,
+    }
+    localStorage.setItem(categoriesStorageKey, JSON.stringify([...categories, created]))
+    return created
+  }
+  try {
+    const { data } = await http.post<ApiCategory>('/categorias', { nombre: normalizedName })
+    return mapCategory(data)
+  } catch (error) {
+    throw getApiError(error, 'No fue posible crear la categoría.', 'Ya existe una categoría con ese nombre.')
+  }
+}
+
+export async function updateCategory(categoryId: string, name: string): Promise<ProductCategory> {
+  const normalizedName = name.trim().replace(/\s+/g, ' ')
+  if (!normalizedName) {
+    throw new ProductosServiceError('Escribe el nombre de la categoría.', 400, { name: 'Escribe el nombre de la categoría.' })
+  }
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    const categories = readCategories()
+    const current = categories.find((category) => category.id === categoryId)
+    if (!current) throw new ProductosServiceError('No se encontró la categoría.', 404)
+    if (categories.some((category) => (
+      category.id !== categoryId && normalizeName(category.name) === normalizeName(normalizedName)
+    ))) {
+      throw new ProductosServiceError('Ya existe una categoría con ese nombre.', 409, { name: 'Ya existe una categoría con ese nombre.' })
+    }
+    const updated = { ...current, name: normalizedName }
+    localStorage.setItem(categoriesStorageKey, JSON.stringify(
+      categories.map((category) => category.id === categoryId ? updated : category),
+    ))
+    const products = readProducts().map((product) => (
+      product.categoryId === categoryId
+        ? { ...product, categoryName: normalizedName }
+        : product
+    ))
+    writeProducts(products)
+    return updated
+  }
+  try {
+    const { data } = await http.put<ApiCategory>(`/categorias/${encodeURIComponent(categoryId)}`, {
+      nombre: normalizedName,
+    })
+    return mapCategory(data)
+  } catch (error) {
+    throw getApiError(error, 'No fue posible actualizar la categoría.', 'Ya existe una categoría con ese nombre.')
+  }
+}
+
+export async function deleteCategory(categoryId: string, assignedProductCount: number): Promise<void> {
+  if (assignedProductCount > 0) {
+    throw new ProductosServiceError(
+      'No puedes eliminar esta categoría porque tiene productos asignados. Reasígnalos primero.',
+      409,
+    )
+  }
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    const products = readProducts()
+    if (products.some((product) => product.categoryId === categoryId)) {
+      throw new ProductosServiceError(
+        'No puedes eliminar esta categoría porque tiene productos asignados. Reasígnalos primero.',
+        409,
+      )
+    }
+    const categories = readCategories()
+    if (!categories.some((category) => category.id === categoryId)) {
+      throw new ProductosServiceError('No se encontró la categoría.', 404)
+    }
+    localStorage.setItem(categoriesStorageKey, JSON.stringify(
+      categories.filter((category) => category.id !== categoryId),
+    ))
+    return
+  }
+  try {
+    await http.delete(`/categorias/${encodeURIComponent(categoryId)}`)
+  } catch (error) {
+    const apiError = getApiError(
+      error,
+      'No fue posible eliminar la categoría.',
+      'No puedes eliminar esta categoría porque tiene productos asignados. Reasígnalos primero.',
+    )
+    if (apiError.status === 409) {
+      throw new ProductosServiceError(
+        'No puedes eliminar esta categoría porque tiene productos asignados. Reasígnalos primero.',
+        409,
+      )
+    }
+    throw apiError
+  }
+}
+
+export async function listPriceHistory(): Promise<PriceHistoryRecord[]> {
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    return readHistory()
+  }
+  try {
+    const { data } = await http.get<PriceHistoryRecord[]>('/productos/historial-precios')
+    return Array.isArray(data) ? data : []
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) return []
+    throw getApiError(error, 'No fue posible cargar el historial de precios.')
+  }
+}
+
+function validateDemoProduct(values: ProductFormValues, products: ProductRecord[], exceptId?: string) {
+  const name = values.name.trim()
+  if (!name) throw new ProductosServiceError('Escribe el nombre del producto.', 400, { name: 'Escribe el nombre del producto.' })
+  if (products.some((product) => product.id !== exceptId && normalizeName(product.name) === normalizeName(name))) {
+    throw new ProductosServiceError(
+      'Ya existe un producto con ese nombre.',
+      409,
+      { name: 'Ya existe un producto con ese nombre.' },
+    )
+  }
+  if (values.minimumStock < 0) {
+    throw new ProductosServiceError('El stock mínimo no puede ser negativo.', 400, { minimumStock: 'Ingresa 0 o un valor mayor.' })
+  }
+  if (values.warrantyDays < 0) {
+    throw new ProductosServiceError('La garantía no puede ser negativa.', 400, { warrantyDays: 'Ingresa 0 o un valor mayor.' })
+  }
+  if (values.salePrice !== null && values.salePrice <= 0) {
+    throw new ProductosServiceError('El precio de venta debe ser mayor a cero.', 400, { salePrice: 'Ingresa un precio mayor a cero.' })
+  }
+  if (values.margin !== null && values.margin < 0) {
+    throw new ProductosServiceError('El margen no puede ser negativo.', 400, { margin: 'Ingresa 0 o un valor mayor.' })
+  }
+  return name
+}
+
+function addHistory(
+  history: PriceHistoryRecord[],
+  productName: string,
+  field: 'Precio' | 'Margen',
+  before: string | number | null,
+  after: string | number | null,
+) {
+  const actorName = (() => {
+    try {
+      const stored = localStorage.getItem('mycell_demo_session')
+      if (!stored) return 'Usuario MY CELL'
+      const session = JSON.parse(stored) as { name?: string }
+      return session.name ?? 'Usuario MY CELL'
+    } catch {
+      return 'Usuario MY CELL'
+    }
+  })()
+  const record: PriceHistoryRecord = {
+    id: `price-history-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    date: new Date().toISOString(),
+    userName: actorName,
+    productName,
+    field,
+    before,
+    after,
+  }
+  return [record, ...history]
+}
+
+export async function createProduct(values: ProductFormValues): Promise<ProductRecord> {
+  const name = values.name.trim()
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    const products = readProducts()
+    validateDemoProduct(values, products)
+    const categories = readCategories()
+    const category = categories.find((item) => item.id === values.categoryId)
+    const created: ProductRecord = {
+      id: `demo-product-${Date.now()}`,
+      name,
+      categoryId: values.categoryId,
+      categoryName: category?.name ?? '',
+      averageCost: 0,
+      margin: values.margin,
+      salePrice: values.salePrice,
+      minimumStock: values.minimumStock,
+      warrantyDays: values.warrantyDays,
+      stockTotal: 0,
+      status: 'active',
+      hasMovements: false,
+    }
+    writeProducts([...products, created])
+    const history = readHistory()
+    let nextHistory = history
+    if (values.salePrice !== null) {
+      nextHistory = addHistory(nextHistory, name, 'Precio', null, values.salePrice)
+    }
+    if (values.margin !== null) {
+      nextHistory = addHistory(nextHistory, name, 'Margen', null, `${values.margin} %`)
+    }
+    writeHistory(nextHistory)
+    return created
+  }
+
+  try {
+    const { data } = await http.post<ApiProduct>('/productos', {
+      nombre: name,
+      id_categoria: values.categoryId || null,
+      margen: values.margin,
+      precio_venta: values.salePrice,
+      stock_minimo: values.minimumStock,
+      dias_garantia: values.warrantyDays,
+    })
+    return mapProduct(data)
+  } catch (error) {
+    throw getApiError(error, 'No fue posible guardar el producto.')
+  }
+}
+
+export async function updateProduct(product: ProductRecord, values: ProductFormValues): Promise<ProductRecord> {
+  const name = values.name.trim()
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    const products = readProducts()
+    validateDemoProduct(values, products, product.id)
+    const categories = readCategories()
+    const category = categories.find((item) => item.id === values.categoryId)
+    const updated: ProductRecord = {
+      ...product,
+      name,
+      categoryId: values.categoryId,
+      categoryName: category?.name ?? '',
+      margin: values.margin,
+      salePrice: values.salePrice,
+      minimumStock: values.minimumStock,
+      warrantyDays: values.warrantyDays,
+    }
+    writeProducts(products.map((candidate) => candidate.id === product.id ? updated : candidate))
+    let nextHistory = readHistory()
+    if (product.salePrice !== values.salePrice) {
+      nextHistory = addHistory(nextHistory, name, 'Precio', product.salePrice, values.salePrice)
+    }
+    if (product.margin !== values.margin) {
+      nextHistory = addHistory(
+        nextHistory,
+        name,
+        'Margen',
+        product.margin === null ? null : `${product.margin} %`,
+        values.margin === null ? null : `${values.margin} %`,
+      )
+    }
+    writeHistory(nextHistory)
+    return updated
+  }
+
+  try {
+    const { data } = await http.put<ApiProduct>(`/productos/${encodeURIComponent(product.id)}`, {
+      nombre: name,
+      id_categoria: values.categoryId || null,
+      margen: values.margin,
+      precio_venta: values.salePrice,
+      stock_minimo: values.minimumStock,
+      dias_garantia: values.warrantyDays,
+    })
+    return mapProduct(data)
+  } catch (error) {
+    throw getApiError(error, 'No fue posible actualizar el producto.')
+  }
+}
+
+export async function updateProductStatus(product: ProductRecord, status: ProductStatus): Promise<ProductRecord> {
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    const products = readProducts()
+    const updated = { ...product, status }
+    writeProducts(products.map((candidate) => candidate.id === product.id ? updated : candidate))
+    return updated
+  }
+  try {
+    const { data } = await http.patch<ApiProduct>(
+      `/productos/${encodeURIComponent(product.id)}/estado`,
+      { activo: status === 'active' },
+    )
+    return mapProduct(data)
+  } catch (error) {
+    throw getApiError(error, 'No fue posible actualizar el estado del producto.')
+  }
+}
+

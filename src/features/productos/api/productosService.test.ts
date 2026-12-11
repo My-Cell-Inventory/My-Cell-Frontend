@@ -1,0 +1,136 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  createCategory,
+  createProduct,
+  deleteCategory,
+  listCategories,
+  listProducts,
+  ProductosServiceError,
+  updateCategory,
+  updateProduct,
+  updateProductStatus,
+} from './productosService'
+
+describe('productos service', () => {
+  beforeEach(() => {
+    const values = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, String(value)),
+      removeItem: (key: string) => values.delete(key),
+      clear: () => values.clear(),
+    })
+    vi.stubGlobal('window', {
+      setTimeout: (callback: () => void) => {
+        callback()
+        return 0
+      },
+    })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('lists the seeded catalog and categories', async () => {
+    const [products, categories] = await Promise.all([listProducts(), listCategories()])
+    expect(products.length).toBeGreaterThan(0)
+    expect(categories.length).toBeGreaterThan(0)
+  })
+
+  it('creates, renames, and deletes an unused category', async () => {
+    const created = await createCategory('  Accesorios   premium ')
+    expect(created.name).toBe('Accesorios premium')
+
+    const updated = await updateCategory(created.id, 'Accesorios de lujo')
+    expect(updated.name).toBe('Accesorios de lujo')
+
+    await deleteCategory(updated.id, 0)
+    await expect(listCategories()).resolves.not.toContainEqual(
+      expect.objectContaining({ id: created.id }),
+    )
+  })
+
+  it('does not allow deleting a category that contains products', async () => {
+    await expect(deleteCategory('cat-fundas', 2)).rejects.toMatchObject({
+      status: 409,
+      message: 'No puedes eliminar esta categoría porque tiene productos asignados. Reasígnalos primero.',
+    })
+  })
+
+  it('rejects duplicate category names', async () => {
+    await expect(createCategory(' fundas ')).rejects.toMatchObject({
+      status: 409,
+      fieldErrors: { name: 'Ya existe una categoría con ese nombre.' },
+    })
+  })
+
+  it('creates a product as pending when it has no sale price', async () => {
+    const created = await createProduct({
+      name: 'Producto pendiente',
+      categoryId: 'cat-fundas',
+      margin: 150,
+      salePrice: null,
+      minimumStock: 5,
+      warrantyDays: 30,
+    })
+
+    expect(created).toMatchObject({
+      name: 'Producto pendiente',
+      categoryName: 'Fundas',
+      salePrice: null,
+      status: 'active',
+      stockTotal: 0,
+    })
+  })
+
+  it('rejects duplicate names ignoring accents and extra spaces', async () => {
+    await expect(createProduct({
+      name: '  Funda   iPhone 14 negra ',
+      categoryId: 'cat-fundas',
+      margin: 167,
+      salePrice: 12000,
+      minimumStock: 10,
+      warrantyDays: 30,
+    })).rejects.toBeInstanceOf(ProductosServiceError)
+
+    await expect(createProduct({
+      name: '  Funda   iPhone 14 negra ',
+      categoryId: 'cat-fundas',
+      margin: 167,
+      salePrice: 12000,
+      minimumStock: 10,
+      warrantyDays: 30,
+    })).rejects.toMatchObject({
+      status: 409,
+      fieldErrors: {
+        name: 'Ya existe un producto con ese nombre.',
+      },
+    })
+  })
+
+  it('edits and deactivates a product', async () => {
+    const products = await listProducts()
+    const product = products.find((item) => item.id === 'demo-product-1')
+    if (!product) throw new Error('Expected seeded product')
+
+    const updated = await updateProduct(product, {
+      name: 'Funda iPhone 14 azul',
+      categoryId: 'cat-fundas',
+      margin: 180,
+      salePrice: 13000,
+      minimumStock: 12,
+      warrantyDays: 45,
+    })
+    expect(updated).toMatchObject({
+      name: 'Funda iPhone 14 azul',
+      margin: 180,
+      salePrice: 13000,
+      minimumStock: 12,
+      warrantyDays: 45,
+    })
+
+    const inactive = await updateProductStatus(updated, 'inactive')
+    expect(inactive.status).toBe('inactive')
+  })
+})

@@ -16,6 +16,13 @@ function isPasswordRecoveryRequest(url?: string) {
     .some((endpoint) => path === endpoint.slice(1) || path.endsWith(endpoint))
 }
 
+function isProductRequest(url?: string) {
+  const path = url?.split('?')[0].replace(/\/+$/, '') ?? ''
+  return path === 'productos'
+    || path.endsWith('/productos')
+    || path.includes('/productos/')
+}
+
 function isUserManagementRequest(url?: string) {
   const path = url?.split('?')[0].replace(/\/+$/, '') ?? ''
   return path === 'usuarios'
@@ -53,6 +60,10 @@ http.interceptors.response.use(
         && !isLoginRequest(error.config?.url)
         && !(
           isUserManagementRequest(error.config?.url)
+          && (status === 400 || status === 409)
+        )
+        && !(
+          isProductRequest(error.config?.url)
           && (status === 400 || status === 409)
         )
         && !(
