@@ -37,6 +37,13 @@ interface ApiLoadResponse {
   id_carga?: number | string
 }
 
+export interface CsvUploadPreview {
+  newProductCount: number
+  existingProductCount: number
+  errors: string[]
+  total: number
+}
+
 interface ApiLoadLine {
   id_producto?: number | string
   producto?: string | {
@@ -302,6 +309,82 @@ export async function downloadLoadTemplate(): Promise<Blob> {
     if (error instanceof InventarioServiceError) throw error
     const status = axios.isAxiosError(error) ? error.response?.status ?? 500 : 500
     throw new InventarioServiceError('No se pudo descargar la plantilla', status)
+  }
+}
+
+function mapCsvPreviewError(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (isRecord(value)) {
+    const message = value.message ?? value.mensaje ?? value.detail ?? value.error
+    if (typeof message === 'string') {
+      const row = value.fila ?? value.row ?? value.linea
+      return typeof row === 'number' || typeof row === 'string'
+        ? `Fila ${row}: ${message}`
+        : message
+    }
+  }
+  return 'La API encontró un error en el archivo.'
+}
+
+function mapCsvUploadPreview(value: unknown): CsvUploadPreview {
+  if (
+    !isRecord(value)
+    || !Array.isArray(value.productos_nuevos)
+    || !Array.isArray(value.productos_existentes)
+    || !Array.isArray(value.errores)
+  ) {
+    throw new InventarioServiceError('La respuesta de validación CSV tiene un formato inválido.', 500)
+  }
+  const total = typeof value.total === 'number' ? value.total : Number(value.total)
+  if (!Number.isFinite(total) || value.total === null || value.total === '') {
+    throw new InventarioServiceError('La respuesta de validación CSV tiene un formato inválido.', 500)
+  }
+
+  return {
+    newProductCount: value.productos_nuevos.length,
+    existingProductCount: value.productos_existentes.length,
+    errors: value.errores.map(mapCsvPreviewError),
+    total,
+  }
+}
+
+export async function uploadCsvPreview(
+  file: File,
+  localId: string,
+  onProgress?: (progress: number) => void,
+): Promise<CsvUploadPreview | undefined> {
+  if (!localId) {
+    throw new InventarioServiceError('Selecciona el local de destino.', 400)
+  }
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    return undefined
+  }
+
+  const body = new FormData()
+  body.append('file', file, file.name)
+  body.append('id_local', localId)
+
+  try {
+    const { data } = await http.post<unknown>('/cargas/preview', body, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      mycellSkipGlobalErrorToast: true,
+      onUploadProgress: (event) => {
+        if (event.total) onProgress?.(Math.round((event.loaded / event.total) * 100))
+      },
+    })
+    return mapCsvUploadPreview(data)
+  } catch (error) {
+    if (error instanceof InventarioServiceError) throw error
+    const status = axios.isAxiosError(error) ? error.response?.status ?? 500 : 500
+    const message = status === 400
+      ? 'El archivo no tiene el formato esperado'
+      : status === 413
+        ? 'El archivo excede el tamaño permitido'
+        : status >= 500
+          ? 'No fue posible validar el archivo CSV. Intenta de nuevo.'
+          : 'No fue posible validar el archivo CSV.'
+    throw new InventarioServiceError(message, status)
   }
 }
 
