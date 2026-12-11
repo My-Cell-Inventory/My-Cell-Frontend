@@ -100,10 +100,13 @@ function isHistory(value: unknown): value is PriceHistoryRecord {
   if (!value || typeof value !== 'object') return false
   const item = value as Partial<PriceHistoryRecord>
   return typeof item.id === 'string'
+    && (item.productId === undefined || typeof item.productId === 'string')
     && typeof item.date === 'string'
     && typeof item.userName === 'string'
     && typeof item.productName === 'string'
     && (item.field === 'Precio' || item.field === 'Margen')
+    && (item.before === null || typeof item.before === 'string' || (typeof item.before === 'number' && Number.isFinite(item.before)))
+    && (item.after === null || typeof item.after === 'string' || (typeof item.after === 'number' && Number.isFinite(item.after)))
 }
 
 function readProducts() {
@@ -205,6 +208,14 @@ interface ApiProductCost {
   costo_promedio: number
   margen: number | null
   precio_sugerido: number | null
+}
+
+interface ApiPriceHistoryRecord {
+  campo: string
+  valor_anterior: string | number | null
+  valor_nuevo: string | number | null
+  cambiado_por: string
+  cambiado_en: string
 }
 
 function mapCategory(category: ApiCategory): ProductCategory {
@@ -469,15 +480,70 @@ export async function deleteCategory(categoryId: string, assignedProductCount: n
   }
 }
 
-export async function listPriceHistory(): Promise<PriceHistoryRecord[]> {
+function mapPriceHistoryRecord(value: unknown, productId: string, index: number): PriceHistoryRecord {
+  if (!value || typeof value !== 'object') {
+    throw new ProductosServiceError('La respuesta del historial no tiene un formato válido.', 500)
+  }
+  const record = value as Partial<ApiPriceHistoryRecord>
+  const fieldName = typeof record.campo === 'string'
+    ? record.campo.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase()
+    : ''
+  const field = fieldName.includes('margen')
+    ? 'Margen'
+    : fieldName.includes('precio')
+      ? 'Precio'
+      : undefined
+  const isHistoryValue = (item: unknown): item is string | number | null => (
+    item === null
+    || typeof item === 'string'
+    || (typeof item === 'number' && Number.isFinite(item))
+  )
+  if (
+    !field
+    || !isHistoryValue(record.valor_anterior)
+    || !isHistoryValue(record.valor_nuevo)
+    || typeof record.cambiado_por !== 'string'
+    || !record.cambiado_por.trim()
+    || typeof record.cambiado_en !== 'string'
+    || !Number.isFinite(Date.parse(record.cambiado_en))
+  ) {
+    throw new ProductosServiceError('La respuesta del historial no tiene un formato válido.', 500)
+  }
+  return {
+    id: `${productId}-${record.cambiado_en}-${index}`,
+    productId,
+    date: record.cambiado_en,
+    userName: record.cambiado_por,
+    productName: '',
+    field,
+    before: record.valor_anterior,
+    after: record.valor_nuevo,
+  }
+}
+
+export async function listPriceHistory(productId: string): Promise<PriceHistoryRecord[]> {
+  if (!productId) {
+    throw new ProductosServiceError('Selecciona un producto para consultar el historial.', 400)
+  }
   if (isDemoAuthEnabled) {
     await waitForDemo()
-    return readHistory()
+    const product = readProducts().find((item) => item.id === productId)
+    if (!product) throw new ProductosServiceError('No se encontró el producto.', 404)
+    return readHistory().filter((record) => (
+      record.productId === productId
+      || (!record.productId && record.productName === product.name)
+    ))
   }
   try {
-    const { data } = await http.get<PriceHistoryRecord[]>('/productos/historial-precios')
-    return Array.isArray(data) ? data : []
+    const { data } = await http.get<unknown>(
+      `/productos/${encodeURIComponent(productId)}/historial-precios`,
+    )
+    if (!Array.isArray(data)) {
+      throw new ProductosServiceError('La respuesta del historial no tiene un formato válido.', 500)
+    }
+    return data.map((record, index) => mapPriceHistoryRecord(record, productId, index))
   } catch (error) {
+    if (error instanceof ProductosServiceError) throw error
     if (axios.isAxiosError(error) && error.response?.status === 404) return []
     throw getApiError(error, 'No fue posible cargar el historial de precios.')
   }
@@ -526,6 +592,7 @@ function validateDemoCategoryAssignment(
 
 function addHistory(
   history: PriceHistoryRecord[],
+  productId: string,
   productName: string,
   field: 'Precio' | 'Margen',
   before: string | number | null,
@@ -543,6 +610,7 @@ function addHistory(
   })()
   const record: PriceHistoryRecord = {
     id: `price-history-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    productId,
     date: new Date().toISOString(),
     userName: actorName,
     productName,
@@ -581,10 +649,10 @@ export async function createProduct(values: ProductFormValues): Promise<ProductR
     const history = readHistory()
     let nextHistory = history
     if (values.salePrice !== null) {
-      nextHistory = addHistory(nextHistory, name, 'Precio', null, values.salePrice)
+      nextHistory = addHistory(nextHistory, created.id, name, 'Precio', null, values.salePrice)
     }
     if (values.margin !== null) {
-      nextHistory = addHistory(nextHistory, name, 'Margen', null, `${values.margin} %`)
+      nextHistory = addHistory(nextHistory, created.id, name, 'Margen', null, `${values.margin} %`)
     }
     writeHistory(nextHistory)
     return created
@@ -627,11 +695,12 @@ export async function updateProduct(product: ProductRecord, values: ProductFormV
     writeProducts(products.map((candidate) => candidate.id === product.id ? updated : candidate))
     let nextHistory = readHistory()
     if (product.salePrice !== values.salePrice) {
-      nextHistory = addHistory(nextHistory, name, 'Precio', product.salePrice, values.salePrice)
+      nextHistory = addHistory(nextHistory, product.id, name, 'Precio', product.salePrice, values.salePrice)
     }
     if (product.margin !== values.margin) {
       nextHistory = addHistory(
         nextHistory,
+        product.id,
         name,
         'Margen',
         product.margin === null ? null : `${product.margin} %`,

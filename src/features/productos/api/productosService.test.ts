@@ -5,6 +5,7 @@ import {
   deleteCategory,
   getProductCost,
   listCategories,
+  listPriceHistory,
   listProducts,
   ProductosServiceError,
   updateCategory,
@@ -72,6 +73,46 @@ describe('productos service', () => {
       'demo-local-centro': 24,
       'demo-local-unicentro': 18,
     })
+  })
+
+  it('returns price and margin changes for the selected product only', async () => {
+    const products = await listProducts()
+    const product = products.find((item) => item.id === 'demo-product-1')
+    if (!product) throw new Error('Expected seeded product')
+
+    await updateProduct(product, {
+      name: product.name,
+      categoryId: product.categoryId,
+      margin: (product.margin ?? 0) + 1,
+      salePrice: (product.salePrice ?? 0) + 100,
+      minimumStock: product.minimumStock,
+      warrantyDays: product.warrantyDays,
+    })
+
+    const records = await listPriceHistory(product.id)
+    expect(records).toHaveLength(2)
+    expect(records.map((record) => record.field).sort()).toEqual(['Margen', 'Precio'])
+    expect(records.every((record) => record.productId === product.id)).toBe(true)
+    await expect(listPriceHistory('demo-product-2')).resolves.toEqual([])
+  })
+
+  it('keeps showing saved demo history entries without a product id', async () => {
+    const products = await listProducts()
+    const product = products.find((item) => item.id === 'demo-product-1')
+    if (!product) throw new Error('Expected seeded product')
+    localStorage.setItem('mycell_demo_price_history', JSON.stringify([{
+      id: 'legacy-price-change',
+      date: '2026-12-10T12:00:00.000Z',
+      userName: 'Marcela Ospina',
+      productName: product.name,
+      field: 'Precio',
+      before: 10000,
+      after: 12000,
+    }]))
+
+    await expect(listPriceHistory(product.id)).resolves.toMatchObject([
+      { id: 'legacy-price-change', field: 'Precio', before: 10000, after: 12000 },
+    ])
   })
 
   it('returns not found when a product has no registered cost', async () => {

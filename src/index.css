@@ -4011,6 +4011,96 @@ input:focus-visible {
   animation: locales-skeleton-pulse 1.2s ease-in-out infinite;
 }
 
+.price-history-view {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+
+.price-history-toolbar {
+  display: grid;
+  max-width: 460px;
+  gap: 6px;
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.price-history-toolbar select {
+  min-height: 40px;
+  padding: 0 11px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  font: inherit;
+}
+
+.price-history-heading h2 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 16px;
+}
+
+.price-history-heading p {
+  margin: 4px 0 0;
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.price-history-table-wrap {
+  overflow-x: auto;
+}
+
+.price-history-table-wrap .products-table {
+  min-width: 620px;
+}
+
+.price-history-field-badge {
+  display: inline-flex;
+  min-height: 22px;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text);
+  background: var(--color-page);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.price-history-field-badge.is-precio {
+  border-color: #b7d8fb;
+  color: #145da0;
+  background: #eef6ff;
+}
+
+.price-history-field-badge.is-margen {
+  border-color: #d9c8fb;
+  color: #6941a5;
+  background: #f6f1ff;
+}
+
+.price-history-timeline {
+  display: none;
+}
+
+.price-history-skeleton-row {
+  display: grid;
+  min-height: 38px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: center;
+  gap: 12px;
+}
+
+.price-history-skeleton-row span {
+  height: 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--color-page), var(--color-border), var(--color-page));
+  background-size: 200% 100%;
+  animation: locales-skeleton-pulse 1.2s ease-in-out infinite;
+}
+
 .product-form-dialog {
   width: min(100%, 660px);
 }
@@ -4494,6 +4584,108 @@ input:focus-visible {
     border: 0;
   }
 
+  .price-history-toolbar {
+    max-width: none;
+  }
+
+  .price-history-heading h2 {
+    font-size: 15px;
+  }
+
+  .price-history-table-wrap {
+    display: none;
+  }
+
+  .price-history-timeline {
+    position: relative;
+    display: grid;
+    gap: 12px;
+    margin: 0;
+    padding: 2px 0 2px 20px;
+    list-style: none;
+  }
+
+  .price-history-timeline::before {
+    position: absolute;
+    top: 10px;
+    bottom: 10px;
+    left: 6px;
+    width: 2px;
+    background: var(--color-border);
+    content: '';
+  }
+
+  .price-history-event {
+    position: relative;
+    min-width: 0;
+  }
+
+  .price-history-timeline-marker {
+    position: absolute;
+    z-index: 1;
+    top: 12px;
+    left: -19px;
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--color-surface);
+    border-radius: 50%;
+    background: var(--color-blue);
+    box-shadow: 0 0 0 1px var(--color-blue);
+  }
+
+  .price-history-event article {
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-surface);
+  }
+
+  .price-history-event-heading {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .price-history-event-heading time {
+    color: var(--color-muted);
+    font-size: 10px;
+    text-align: right;
+  }
+
+  .price-history-values {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .price-history-values p {
+    display: grid;
+    min-width: 0;
+    gap: 4px;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .price-history-values p > span {
+    color: var(--color-muted);
+    font-size: 10px;
+  }
+
+  .price-history-values strong {
+    color: var(--color-text);
+    font-size: 12px;
+  }
+
+  .price-history-actor {
+    margin: 0;
+    color: var(--color-muted);
+    font-size: 10px;
+  }
+
   .products-table-wrap {
     display: none;
   }
@@ -4593,6 +4785,14 @@ input:focus-visible {
 
   .products-skeleton-row {
     grid-template-columns: repeat(2, minmax(60px, 1fr));
+  }
+
+  .price-history-skeleton-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .price-history-skeleton-row span:nth-child(n + 3) {
+    display: none;
   }
 
   @media (max-width: 420px) {

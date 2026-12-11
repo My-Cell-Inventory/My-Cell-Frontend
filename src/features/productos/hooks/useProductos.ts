@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { listCategories, listPriceHistory, listProducts } from '../api/productosService'
-import type { PriceHistoryRecord, ProductCategory, ProductRecord } from '../types'
+import { listCategories, listProducts } from '../api/productosService'
+import type { ProductCategory, ProductRecord } from '../types'
 
 export function useProductos(localId = 'all') {
   const [products, setProducts] = useState<ProductRecord[]>([])
   const [categories, setCategories] = useState<ProductCategory[]>([])
-  const [history, setHistory] = useState<PriceHistoryRecord[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [loadedLocalId, setLoadedLocalId] = useState<string>()
   const [error, setError] = useState<string>()
@@ -14,14 +13,12 @@ export function useProductos(localId = 'all') {
     setIsLoading(true)
     setError(undefined)
     try {
-      const [nextProducts, nextCategories, nextHistory] = await Promise.all([
+      const [nextProducts, nextCategories] = await Promise.all([
         listProducts(localId),
         listCategories(),
-        listPriceHistory(),
       ])
       setProducts(nextProducts)
       setCategories(nextCategories)
-      setHistory(nextHistory)
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'No fue posible cargar el catálogo.')
     } finally {
@@ -34,12 +31,10 @@ export function useProductos(localId = 'all') {
     Promise.all([
       listProducts(localId),
       listCategories(),
-      listPriceHistory(),
-    ]).then(([loadedProducts, loadedCategories, loadedHistory]) => {
+    ]).then(([loadedProducts, loadedCategories]) => {
       if (!active) return
       setProducts(loadedProducts)
       setCategories(loadedCategories)
-      setHistory(loadedHistory)
       setError(undefined)
     }).catch((requestError: unknown) => {
       if (active) {
@@ -56,5 +51,5 @@ export function useProductos(localId = 'all') {
     }
   }, [localId])
 
-  return { products, categories, history, isLoading: isLoading || loadedLocalId !== localId, error, reload }
+  return { products, categories, isLoading: isLoading || loadedLocalId !== localId, error, reload }
 }
