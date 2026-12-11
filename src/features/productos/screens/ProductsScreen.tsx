@@ -14,9 +14,9 @@ import {
   updateProductStatus,
 } from '../api/productosService'
 import { CategoryFormDialog } from '../components/CategoryFormDialog'
-import { PendingProductCard } from '../components/PendingProductCard'
 import { PriceHistory } from '../components/PriceHistory'
 import { ProductFormDialog } from '../components/ProductFormDialog'
+import { PendingProductsScreen } from './PendingProductsScreen'
 import { useProductos } from '../hooks/useProductos'
 import type { ProductCategory, ProductFormValues, ProductRecord } from '../types'
 
@@ -441,33 +441,13 @@ export function ProductsScreen() {
           )}
         </>
       ) : tab === 'pending' ? (
-        <>
-          <div className="product-pending-info" role="note">
-            <span aria-hidden="true">⌛</span>
-            <p>
-              Estos productos llegaron en una carga o se crearon a mano, pero <strong>aún no tienen precio</strong>.
-              No se ofrecen en ventas ni aparecen en el catálogo del Encargado hasta que los completes.
-            </p>
-          </div>
-          {pendingCount === 0 ? (
-            <div className="products-empty-state">
-              <p>No hay productos pendientes de completar. Todos los productos activos tienen precio.</p>
-            </div>
-          ) : (
-            <div className="products-pending-grid">
-              {products.filter((product) => product.status === 'active' && product.salePrice === null).map((product) => (
-                <PendingProductCard
-                  key={product.id}
-                  product={product}
-                  categories={categories.filter((category) => category.status === 'active')}
-                  isSaving={isSaving}
-                  onEdit={() => openForm(product)}
-                  onComplete={(values) => completePendingProduct(product, values)}
-                />
-              ))}
-            </div>
-          )}
-        </>
+        <PendingProductsScreen
+          localId={selectedLocalId}
+          categories={categories.filter((category) => category.status === 'active')}
+          isSaving={isSaving}
+          onEdit={openForm}
+          onComplete={completePendingProduct}
+        />
       ) : tab === 'categories' ? (
         <section className="products-category-section">
           <header className="products-category-heading">
