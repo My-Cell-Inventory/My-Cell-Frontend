@@ -10,6 +10,7 @@ import type { AuthRole } from '../../shared/types/auth'
 import { UsersPermissionsScreen } from '../../features/users/screens/UsersPermissionsScreen'
 import { AuditLogScreen } from '../../features/audit/screens/AuditLogScreen'
 import { LocalesListScreen } from '../../features/locales/screens/LocalesListScreen'
+import { ProductsScreen } from '../../features/productos/screens/ProductsScreen'
 
 const ownerRoles: readonly AuthRole[] = ['DUEÑO_PRINCIPAL', 'DUEÑO_SECUNDARIO']
 const managerRoles: readonly AuthRole[] = ['ENCARGADO']
@@ -33,6 +34,10 @@ export function AppRoutes() {
               element={<LocalesListScreen />}
             />
             <Route
+              path={routes.owner.modules.catalog}
+              element={<ProductsScreen />}
+            />
+            <Route
               path={routes.owner.userModules}
               element={<Navigate to={routes.owner.modules.identity} replace />}
             />
@@ -45,6 +50,10 @@ export function AppRoutes() {
         <Route element={<DashboardLayout />}>
           <Route path={routes.manager.root} element={<DashboardPage />} />
           <Route element={<ProtectedRoute allowedRoles={managerRoles} requireModule />} >
+            <Route
+              path={routes.manager.modules.catalog}
+              element={<ProductsScreen />}
+            />
             <Route path={`${routes.manager.root}/:module`} element={<ModulePage />} />
           </Route>
         </Route>

@@ -1,0 +1,41 @@
+export type ProductStatus = 'active' | 'inactive'
+
+export interface ProductCategory {
+  id: string
+  name: string
+  defaultMargin: number
+}
+
+export interface ProductRecord {
+  id: string
+  name: string
+  categoryId: string
+  categoryName: string
+  averageCost: number
+  margin: number | null
+  salePrice: number | null
+  minimumStock: number
+  warrantyDays: number
+  stockTotal: number
+  status: ProductStatus
+  hasMovements: boolean
+}
+
+export interface ProductFormValues {
+  name: string
+  categoryId: string
+  margin: number | null
+  salePrice: number | null
+  minimumStock: number
+  warrantyDays: number
+}
+
+export interface PriceHistoryRecord {
+  id: string
+  date: string
+  userName: string
+  productName: string
+  field: 'Precio' | 'Margen'
+  before: string | number | null
+  after: string | number | null
+}
