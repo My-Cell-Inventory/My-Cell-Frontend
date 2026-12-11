@@ -11,6 +11,7 @@ import { InitialInventoryForm } from '../components/InitialInventoryForm'
 import { ManualEntryForm } from '../components/ManualEntryForm'
 import { useInventoryCategories } from '../hooks/useInventoryCategories'
 import { useInitialInventory } from '../hooks/useInitialInventory'
+import { useInventory } from '../hooks/useInventory'
 import { useManualEntry } from '../hooks/useManualEntry'
 import { useProveedores } from '../hooks/useProveedores'
 import type { ManualEntryRequest, ManualLoadRecord } from '../types'
@@ -97,15 +98,43 @@ export function ManualEntryScreen() {
   const [entryMode, setEntryMode] = useState<EntryMode>('manual')
   const [inventorySearch, setInventorySearch] = useState('')
   const [selectedLoad, setSelectedLoad] = useState<ManualLoadRecord>()
+  const {
+    inventory,
+    isLoading: isLoadingInventory,
+    error: inventoryError,
+    reload: reloadInventory,
+  } = useInventory(selectedLocalId)
 
   if (!user) return null
 
-  const isLoading = isLoadingProducts || isLoadingLocals
-  const hasCatalogError = Boolean(productsError || localsError)
+  const isLoading = isLoadingProducts || isLoadingLocals || isLoadingInventory
+  const hasCatalogError = Boolean(productsError || localsError || inventoryError)
   const inventoryLocals = selectedLocalId === 'all'
     ? locals
     : locals.filter((local) => local.id === selectedLocalId)
-  const activeProducts = products.filter((product) => product.status === 'active')
+  const activeProducts = selectedLocalId === 'all'
+    ? products.filter((product) => (
+      product.status === 'active'
+      && inventoryLocals.some((local) => (getLocalStock(product, local.id, locals.length) ?? 0) > 0)
+    ))
+    : inventory.map((item) => {
+      const product = products.find((candidate) => candidate.id === item.productId)
+      return {
+        id: item.productId,
+        name: item.name,
+        categoryId: product?.categoryId ?? '',
+        categoryName: product?.categoryName ?? '',
+        averageCost: item.averageCost,
+        margin: product?.margin ?? null,
+        salePrice: product?.salePrice ?? null,
+        minimumStock: product?.minimumStock ?? 0,
+        warrantyDays: product?.warrantyDays ?? 0,
+        stockTotal: item.stock,
+        stockByLocal: { [selectedLocalId]: item.stock },
+        status: 'active' as const,
+        hasMovements: product?.hasMovements ?? item.stock > 0,
+      }
+    })
   const normalizedInventorySearch = inventorySearch
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -133,6 +162,21 @@ export function ManualEntryScreen() {
       stockTotal + (getLocalStock(product, local.id, locals.length) ?? 0)
     ), 0)
   ), 0)
+  const totalInventoryValue = selectedLocalId === 'all'
+    ? inventoryValue
+    : inventory.reduce((total, item) => total + item.totalValue, 0)
+  const totalInventoryUnits = activeProducts.reduce((total, product) => (
+    total + inventoryLocals.reduce<number>((localTotal, local) => (
+      localTotal + (getLocalStock(product, local.id, locals.length) ?? 0)
+    ), 0)
+  ), 0)
+  const inventoryValueByProduct = (product: ProductRecord) => (
+    selectedLocalId === 'all'
+      ? product.averageCost * inventoryLocals.reduce<number>((total, local) => (
+        total + (getLocalStock(product, local.id, locals.length) ?? 0)
+      ), 0)
+      : inventory.find((item) => item.productId === product.id)?.totalValue ?? 0
+  )
 
   const submitEntry = (request: ManualEntryRequest) => register(request)
   const submitInitialInventory = (request: Parameters<typeof registerInitial>[0]) => registerInitial(request)
@@ -149,6 +193,7 @@ export function ManualEntryScreen() {
         detail: `Registró carga ${load.documentNumber} de ${load.supplierName}`,
       })
       await reloadProducts()
+      await reloadInventory()
       await reloadLoads()
     } catch {
       showToast('Carga registrada, pero no se pudo actualizar el inventario mostrado.', 'error')
@@ -168,6 +213,7 @@ export function ManualEntryScreen() {
         detail: `Registró el inventario inicial de ${record.localName} con ${record.lines.length} productos`,
       })
       await reloadProducts()
+      await reloadInventory()
     } catch {
       showToast('Inventario inicial registrado, pero no se pudo actualizar el inventario mostrado.', 'error')
     }
@@ -176,6 +222,7 @@ export function ManualEntryScreen() {
   const retryDependencies = () => {
     void reloadProducts()
     void reloadLocals()
+    void reloadInventory()
     void reloadSuppliers()
     void reloadCategories()
   }
@@ -185,7 +232,7 @@ export function ManualEntryScreen() {
     if (hasCatalogError) {
       return (
         <div className="inventory-empty-state" role="alert">
-          <p>{productsError || localsError}</p>
+          <p>{inventoryError || productsError || localsError}</p>
           <button className="button-secondary" type="button" onClick={retryDependencies}>Reintentar</button>
         </div>
       )
@@ -193,7 +240,7 @@ export function ManualEntryScreen() {
     if (!activeProducts.length) {
       return (
         <div className="inventory-empty-state">
-          <p>No hay productos en el catálogo para mostrar el inventario.</p>
+          <p>Sin productos en inventario</p>
         </div>
       )
     }
@@ -208,17 +255,20 @@ export function ManualEntryScreen() {
             const value = activeProducts.reduce((total, product) => (
               total + product.averageCost * (getLocalStock(product, local.id, locals.length) ?? 0)
             ), 0)
+            const localValue = selectedLocalId === local.id
+              ? totalInventoryValue
+              : value
             return (
               <article className="inventory-summary-card" key={local.id}>
                 <span>{local.name}</span>
-                <strong>{formatCurrency(value)}</strong>
+                <strong>{formatCurrency(localValue)}</strong>
                 <small>{units} unidades</small>
               </article>
             )
           })}
           <article className="inventory-summary-card is-total">
             <span>Valor total</span>
-            <strong>{formatCurrency(inventoryValue)}</strong>
+            <strong>{formatCurrency(totalInventoryValue)}</strong>
             <small>A costo promedio</small>
           </article>
           <article className="inventory-summary-card is-warning">
@@ -272,7 +322,6 @@ export function ManualEntryScreen() {
                   <tbody>
                     {visibleInventoryProducts.map((product) => {
                       const stocks = inventoryLocals.map((local) => getLocalStock(product, local.id, locals.length))
-                      const selectedStock = stocks.reduce<number>((total, stock) => total + (stock ?? 0), 0)
                       const isLow = stocks.some((stock) => stock !== undefined && stock < product.minimumStock)
                       return (
                         <tr key={product.id}>
@@ -294,7 +343,7 @@ export function ManualEntryScreen() {
                           <td>{product.salePrice === null ? 'Pendiente' : formatCurrency(product.salePrice)}</td>
                           <td>{product.margin === null ? '—' : `${product.margin} %`}</td>
                           <td>{product.warrantyDays} días</td>
-                          <td>{formatCurrency(product.averageCost * selectedStock)}</td>
+                          <td>{formatCurrency(inventoryValueByProduct(product))}</td>
                           <td>
                             <span className={`inventory-stock-badge ${isLow ? 'is-low' : 'is-sufficient'}`}>
                               {isLow ? 'Bajo mínimo' : 'Suficiente'}
@@ -304,6 +353,21 @@ export function ManualEntryScreen() {
                       )
                     })}
                   </tbody>
+                  <tfoot>
+                    <tr>
+                      <th>Total general</th>
+                      {inventoryLocals.map((local) => (
+                        <th key={local.id}>
+                          {activeProducts.reduce((total, product) => (
+                            total + (getLocalStock(product, local.id, locals.length) ?? 0)
+                          ), 0)} unidades
+                        </th>
+                      ))}
+                      <th colSpan={5}>—</th>
+                      <th>{formatCurrency(totalInventoryValue)}</th>
+                      <th />
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
               <div className="inventory-product-cards">
@@ -334,10 +398,15 @@ export function ManualEntryScreen() {
                         <div><dt>Precio venta</dt><dd>{product.salePrice === null ? 'Pendiente' : formatCurrency(product.salePrice)}</dd></div>
                         <div><dt>Margen</dt><dd>{product.margin === null ? '—' : `${product.margin} %`}</dd></div>
                         <div><dt>Garantía</dt><dd>{product.warrantyDays} días</dd></div>
+                        <div><dt>Valor total</dt><dd>{formatCurrency(inventoryValueByProduct(product))}</dd></div>
                       </dl>
                     </article>
                   )
                 })}
+              </div>
+              <div className="inventory-mobile-total" aria-label="Totales del inventario">
+                <span>{totalInventoryUnits} unidades en inventario</span>
+                <strong>{formatCurrency(totalInventoryValue)}</strong>
               </div>
             </>
           )}

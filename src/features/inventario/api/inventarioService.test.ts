@@ -27,6 +27,7 @@ import {
   confirmCsvLoad,
   InventarioServiceError,
   downloadLoadTemplate,
+  listInventory,
   listManualLoads,
   listSuppliers,
   registerInitialInventory,
@@ -74,6 +75,38 @@ describe('manual inventory entry API', () => {
       { id: '8', name: 'Distribuidora Móvil Plus' },
     ])
     expect(request.get).toHaveBeenCalledWith('/proveedores')
+  })
+
+  it('loads inventory rows and totals for the selected local', async () => {
+    request.get.mockResolvedValueOnce({
+      data: [{
+        id_producto: 41,
+        nombre: 'Funda iPhone',
+        stock: 3,
+        costo_promedio: 4500,
+        valor_total: 13500,
+      }],
+    })
+
+    await expect(listInventory('local-2')).resolves.toEqual([{
+      productId: '41',
+      name: 'Funda iPhone',
+      stock: 3,
+      averageCost: 4500,
+      totalValue: 13500,
+    }])
+    expect(request.get).toHaveBeenCalledWith('/inventario', {
+      params: { local: 'local-2' },
+      mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('rejects invalid inventory responses and missing local selection', async () => {
+    await expect(listInventory('all')).rejects.toMatchObject({ status: 400 })
+    expect(request.get).not.toHaveBeenCalled()
+
+    request.get.mockResolvedValueOnce({ data: [{ id_producto: 41, nombre: 'Funda' }] })
+    await expect(listInventory('local-2')).rejects.toMatchObject({ status: 500 })
   })
 
   it('registers initial inventory with the carga body type and local lines', async () => {
