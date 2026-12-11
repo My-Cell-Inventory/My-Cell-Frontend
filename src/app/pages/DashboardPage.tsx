@@ -8,6 +8,7 @@ import { Header } from '../../shared/layout/Header'
 import { Sidebar } from '../../shared/layout/Sidebar'
 import { EmptyState } from '../../shared/layout/EmptyState'
 import { getNavigationModuleByPath, getQuickActions } from '../../shared/layout/navigationConfig'
+import { LocalSelectionProvider } from '../../shared/contexts/LocalSelectionProvider'
 
 interface DashboardLocationState {
   welcome?: string
@@ -40,33 +41,35 @@ export function DashboardLayout() {
     : activeModule?.label ?? 'Inicio'
 
   return (
-    <div className="dashboard-page">
-      {welcome && <Toast message={welcome} variant="success" />}
-      <div className={`dashboard-shell${isSidebarCollapsed ? ' is-sidebar-collapsed' : ''}`}>
-        <DrawerMobile
-          isOpen={isMobileMenuOpen}
-          onClose={() => setIsMobileMenuOpen(false)}
-        >
-          <Sidebar
-            user={user}
-            isCollapsed={isSidebarCollapsed}
-            isLoggingOut={isLoggingOut}
-            onLogout={() => void endSession('manual')}
-            onNavigate={() => setIsMobileMenuOpen(false)}
-          />
-        </DrawerMobile>
-        <main className="dashboard-main">
-          <Header
-            pageTitle={pageTitle}
-            onToggleSidebar={() => setIsSidebarCollapsed((isCollapsed) => !isCollapsed)}
-            onToggleMobileMenu={() => setIsMobileMenuOpen((isOpen) => !isOpen)}
-            isSidebarCollapsed={isSidebarCollapsed}
-            isMenuOpen={isMobileMenuOpen}
-          />
-          <Outlet />
-        </main>
+    <LocalSelectionProvider enabled={user.role !== 'ENCARGADO'}>
+      <div className="dashboard-page">
+        {welcome && <Toast message={welcome} variant="success" />}
+        <div className={`dashboard-shell${isSidebarCollapsed ? ' is-sidebar-collapsed' : ''}`}>
+          <DrawerMobile
+            isOpen={isMobileMenuOpen}
+            onClose={() => setIsMobileMenuOpen(false)}
+          >
+            <Sidebar
+              user={user}
+              isCollapsed={isSidebarCollapsed}
+              isLoggingOut={isLoggingOut}
+              onLogout={() => void endSession('manual')}
+              onNavigate={() => setIsMobileMenuOpen(false)}
+            />
+          </DrawerMobile>
+          <main className="dashboard-main">
+            <Header
+              pageTitle={pageTitle}
+              onToggleSidebar={() => setIsSidebarCollapsed((isCollapsed) => !isCollapsed)}
+              onToggleMobileMenu={() => setIsMobileMenuOpen((isOpen) => !isOpen)}
+              isSidebarCollapsed={isSidebarCollapsed}
+              isMenuOpen={isMobileMenuOpen}
+            />
+            <Outlet />
+          </main>
+        </div>
       </div>
-    </div>
+    </LocalSelectionProvider>
   )
 }
 

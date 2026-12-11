@@ -18,6 +18,7 @@ export interface ProductRecord {
   minimumStock: number
   warrantyDays: number
   stockTotal: number
+  stockByLocal?: Record<string, number>
   status: ProductStatus
   hasMovements: boolean
 }
@@ -29,6 +30,12 @@ export interface ProductFormValues {
   salePrice: number | null
   minimumStock: number
   warrantyDays: number
+}
+
+export interface ProductCost {
+  averageCost: number
+  margin: number | null
+  suggestedPrice: number | null
 }
 
 export interface PriceHistoryRecord {
