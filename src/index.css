@@ -9760,3 +9760,366 @@ input:focus-visible {
     padding: 12px;
   }
 }
+
+.reports-page {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  padding: 24px clamp(16px, 2.2vw, 32px) 36px;
+}
+
+.reports-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.reports-heading h1 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 25px;
+}
+
+.reports-heading p {
+  margin: 4px 0 0;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.reports-export {
+  white-space: nowrap;
+}
+
+.reports-filters {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-surface);
+}
+
+.reports-filters form {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.reports-filters label {
+  display: grid;
+  width: 220px;
+  gap: 6px;
+  color: var(--color-muted);
+  font-size: 10px;
+}
+
+.reports-filters input {
+  min-height: 42px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  font: inherit;
+}
+
+.reports-filters .button-primary {
+  min-height: 42px;
+}
+
+.reports-local-note {
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.reports-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.reports-kpis article {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-surface);
+  box-shadow: 0 2px 6px rgb(20 35 70 / 4%);
+}
+
+.reports-kpis article span {
+  color: var(--color-muted);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .04em;
+}
+
+.reports-kpis article strong {
+  color: var(--color-text);
+  font-size: 22px;
+}
+
+.reports-kpis article small {
+  color: var(--color-muted);
+  font-size: 10px;
+}
+
+.reports-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.reports-panel {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-surface);
+  box-shadow: 0 2px 6px rgb(20 35 70 / 4%);
+}
+
+.reports-panel > header {
+  padding: 15px 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.reports-panel > header h2 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 14px;
+}
+
+.reports-panel > header p {
+  margin: 4px 0 0;
+  color: var(--color-muted);
+  font-size: 10px;
+}
+
+.reports-local-list {
+  display: grid;
+  gap: 18px;
+  padding: 16px;
+}
+
+.reports-local-list article {
+  display: grid;
+  gap: 7px;
+}
+
+.reports-local-title,
+.reports-local-list footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--color-muted);
+  font-size: 10px;
+}
+
+.reports-local-title strong,
+.reports-local-title span {
+  color: var(--color-text);
+  font-size: 11px;
+}
+
+.reports-progress {
+  height: 9px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-page);
+}
+
+.reports-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-blue);
+}
+
+.reports-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.reports-table-wrap table {
+  width: 100%;
+  min-width: 520px;
+  border-collapse: collapse;
+  color: var(--color-text);
+  text-align: left;
+  font-size: 11px;
+}
+
+.reports-table-wrap th,
+.reports-table-wrap td {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.reports-table-wrap thead th {
+  color: var(--color-muted);
+  background: var(--color-page);
+  font-size: 9px;
+  text-transform: uppercase;
+}
+
+.reports-table-wrap tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.reports-table-wrap .is-profit {
+  color: var(--color-success);
+  font-weight: 800;
+}
+
+.reports-table-wrap .is-loss {
+  color: var(--color-error);
+  font-weight: 800;
+}
+
+.reports-cards {
+  display: none;
+}
+
+.reports-tags > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 16px;
+}
+
+.reports-tags > div span {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--color-page);
+  color: var(--color-text);
+  font-size: 11px;
+}
+
+.reports-post-sales,
+.reports-stock {
+  grid-column: 1 / -1;
+}
+
+.reports-badge {
+  display: inline-flex;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.reports-badge.is-change {
+  color: var(--color-blue);
+  background: color-mix(in srgb, var(--color-blue) 10%, var(--color-surface));
+}
+
+.reports-badge.is-warranty {
+  color: #7c3aed;
+  background: #f3e8ff;
+}
+
+.reports-skeleton {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
+.reports-skeleton span {
+  height: 96px;
+  border-radius: 14px;
+  background: linear-gradient(90deg, var(--color-page), var(--color-border), var(--color-page));
+  background-size: 200% 100%;
+  animation: damaged-loading 1.4s ease infinite;
+}
+
+@media (max-width: 900px) {
+  .reports-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .reports-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .reports-post-sales,
+  .reports-stock {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 600px) {
+  .reports-page {
+    gap: 13px;
+    padding: 20px 12px 24px;
+  }
+
+  .reports-heading {
+    align-items: flex-start;
+  }
+
+  .reports-heading h1 {
+    font-size: 22px;
+  }
+
+  .reports-filters form {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .reports-filters label {
+    width: 100%;
+  }
+
+  .reports-filters .button-primary {
+    grid-column: 1 / -1;
+  }
+
+  .reports-kpis {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .reports-kpis article {
+    padding: 12px;
+  }
+
+  .reports-kpis article strong {
+    font-size: 17px;
+  }
+
+  .reports-product-table .reports-table-wrap {
+    display: none;
+  }
+
+  .reports-cards {
+    display: grid;
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .reports-cards article {
+    display: grid;
+    gap: 5px;
+    padding: 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 9px;
+  }
+
+  .reports-cards article p,
+  .reports-cards article span {
+    margin: 0;
+    color: var(--color-muted);
+    font-size: 10px;
+  }
+
+  .reports-product-table,
+  .reports-seller-table,
+  .reports-post-sales,
+  .reports-stock {
+    overflow: visible;
+  }
+}

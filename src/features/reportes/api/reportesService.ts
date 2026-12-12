@@ -1,0 +1,373 @@
+import axios from 'axios'
+import { http } from '../../../shared/services/http'
+import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
+import { listLocals } from '../../locales/api/localesService'
+import { listProducts } from '../../productos/api/productosService'
+import { listSalesByDateRange } from '../../ventas/api/ventasService'
+import { listDamagedRecords } from '../../danados/api/danadosService'
+import { listAfterSalesRecords } from '../../postventa/api/postventaService'
+import type {
+  ReportLocalSummary,
+  ReportPostSale,
+  ReportProductSummary,
+  ReportSellerDamage,
+  ReportsResult,
+  StockReportProduct,
+  StockReportResult,
+} from '../types'
+import { ReportesServiceError } from '../types'
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function numberValue(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+function getError(error: unknown, fallback: string) {
+  if (!axios.isAxiosError(error)) return new ReportesServiceError(fallback)
+  const status = error.response?.status ?? 500
+  const data = isRecord(error.response?.data) ? error.response.data : {}
+  const message = typeof data.detail === 'string'
+    ? data.detail
+    : typeof data.message === 'string'
+      ? data.message
+      : fallback
+  return new ReportesServiceError(status === 500 ? fallback : message, status)
+}
+
+export async function getStockReport(
+  localIds: string[],
+  localNames: Record<string, string> = {},
+): Promise<StockReportResult> {
+  if (!localIds.length) {
+    return { products: [], totalValue: 0 }
+  }
+  if (isDemoAuthEnabled) {
+    const products = await listProducts('all')
+    const records: StockReportProduct[] = products.flatMap((product) => (
+      localIds.flatMap((localId) => {
+        const stock = product.stockByLocal?.[localId] ?? 0
+        if (stock <= 0) return []
+        return [{
+          productId: product.id,
+          productName: product.name,
+          stock,
+          averageCost: product.averageCost,
+          totalValue: stock * product.averageCost,
+          localId,
+          localName: localNames[localId] ?? localId,
+        }]
+      })
+    ))
+    return {
+      products: records,
+      totalValue: records.reduce((sum, record) => sum + record.totalValue, 0),
+    }
+  }
+
+  try {
+    const responses = await Promise.all(localIds.map(async (localId) => {
+      const { data } = await http.get<unknown>('/reportes/stock', {
+        params: { local: localId },
+        mycellSkipGlobalErrorToast: true,
+      })
+      if (!isRecord(data) || !Array.isArray(data.productos)) {
+        throw new ReportesServiceError('La respuesta del reporte de stock no tiene un formato válido.')
+      }
+      const products = data.productos.map((value): StockReportProduct => {
+        if (!isRecord(value)) {
+          throw new ReportesServiceError('La respuesta del reporte de stock no tiene un formato válido.')
+        }
+        const productId = value.id_producto ?? value.id
+        const productName = value.nombre_producto ?? value.nombre
+        const stock = numberValue(value.stock ?? value.cantidad)
+        const averageCost = numberValue(value.costo_promedio ?? value.costo)
+        const totalValue = numberValue(value.valor_total ?? value.valor)
+        if (
+          (typeof productId !== 'string' && typeof productId !== 'number')
+          || typeof productName !== 'string'
+          || stock === undefined
+          || averageCost === undefined
+        ) {
+          throw new ReportesServiceError('El reporte de stock tiene productos incompletos.')
+        }
+        return {
+          productId: String(productId),
+          productName,
+          stock,
+          averageCost,
+          totalValue: totalValue ?? stock * averageCost,
+          localId,
+          localName: localNames[localId] ?? localId,
+        }
+      })
+      return {
+        products,
+        totalValue: numberValue(data.total_valor)
+          ?? products.reduce((sum, record) => sum + record.totalValue, 0),
+      }
+    }))
+    const records = responses.flatMap((response) => response.products)
+    const reportedTotal = responses.reduce((sum, response) => sum + response.totalValue, 0)
+    return {
+      products: records,
+      totalValue: reportedTotal,
+    }
+  } catch (error) {
+    if (error instanceof ReportesServiceError) throw error
+    throw getError(error, 'No fue posible cargar el reporte de stock. Intenta de nuevo.')
+  }
+}
+
+export async function getReports(
+  localIds: string[],
+  localNames: Record<string, string>,
+  from: string,
+  to: string,
+): Promise<ReportsResult> {
+  if (!localIds.length) {
+    throw new ReportesServiceError('Selecciona al menos un local para generar el reporte.', 400)
+  }
+
+  if (isDemoAuthEnabled) {
+    const [locals, products, salesByLocal, damages, postSaleRecords] = await Promise.all([
+      listLocals(),
+      listProducts('all'),
+      Promise.all(localIds.map((localId) => (
+        listSalesByDateRange(localId, from, to, localNames[localId] ?? '')
+      ))),
+      Promise.all(localIds.map((localId) => listDamagedRecords(localId, from, to))),
+      listAfterSalesRecords(localIds, from, to),
+    ])
+    const sales = salesByLocal.flat()
+    const damageRecords = damages.flat()
+    const localSummaries: ReportLocalSummary[] = localIds.map((localId) => {
+      const localSales = sales.filter((sale) => sale.localId === localId && sale.status !== 'Anulada')
+      const salesTotal = localSales.reduce((sum, sale) => sum + sale.total, 0)
+      const cost = localSales.reduce((sum, sale) => (
+        sum + sale.lines.reduce((lineSum, line) => {
+          const product = products.find((item) => item.id === line.productId)
+            ?? products.find((item) => item.name === line.productName)
+          return lineSum + (product?.averageCost ?? 0) * line.quantity
+        }, 0)
+      ), 0)
+      const profit = salesTotal - cost
+      const localDamage = damageRecords.filter((record) => record.localId === localId)
+      const losses = localDamage.reduce((sum, record) => {
+        const product = products.find((item) => item.id === record.productId)
+        return sum + record.quantity * (product?.averageCost ?? 0)
+      }, 0)
+      return {
+        localId,
+        localName: localNames[localId] ?? locals.find((local) => local.id === localId)?.name ?? localId,
+        salesCount: localSales.length,
+        salesTotal,
+        profit,
+        cost,
+        realMargin: cost > 0 ? Math.round(profit / cost * 100) : 0,
+        losses,
+        lossCount: localDamage.reduce((sum, record) => sum + record.quantity, 0),
+      }
+    })
+
+    const productMap = new Map<string, ReportProductSummary>()
+    for (const sale of sales.filter((item) => item.status !== 'Anulada')) {
+      for (const line of sale.lines) {
+        const product = products.find((item) => item.id === line.productId)
+          ?? products.find((item) => item.name === line.productName)
+        const key = product?.id ?? line.productName
+        const current = productMap.get(key) ?? {
+          productId: key,
+          productName: line.productName,
+          units: 0,
+          sales: 0,
+          profit: 0,
+          averageCost: product?.averageCost ?? 0,
+        }
+        const unitPrice = line.unitPrice ?? product?.salePrice ?? 0
+        const averageCost = product?.averageCost ?? 0
+        current.units += line.quantity
+        current.sales += unitPrice * line.quantity
+        current.profit += (unitPrice - averageCost) * line.quantity
+        productMap.set(key, current)
+      }
+    }
+    const productSummaries = [...productMap.values()]
+      .sort((left, right) => right.units - left.units)
+    const soldProductNames = new Set(productSummaries.map((item) => item.productName))
+    const productsWithoutMovement = products
+      .filter((product) => product.status === 'active' && !soldProductNames.has(product.name))
+      .map((product) => product.name)
+
+    const sellerMap = new Map<string, ReportSellerDamage>()
+    for (const record of damageRecords) {
+      const product = products.find((item) => item.id === record.productId)
+      const current = sellerMap.get(record.sellerId) ?? {
+        sellerId: record.sellerId,
+        sellerName: record.sellerName,
+        units: 0,
+        lossAtCost: 0,
+      }
+      current.units += record.quantity
+      current.lossAtCost += record.quantity * (product?.averageCost ?? 0)
+      sellerMap.set(record.sellerId, current)
+    }
+
+    const postSales: ReportPostSale[] = postSalesRecords(postSaleRecords, localNames)
+    const salesTotal = sales
+      .filter((sale) => sale.status !== 'Anulada')
+      .reduce((sum, sale) => sum + sale.total, 0)
+    const cost = localSummaries.reduce((sum, local) => sum + local.cost, 0)
+    const profit = salesTotal - cost
+    const losses = damageRecords.reduce((sum, record) => {
+      const product = products.find((item) => item.id === record.productId)
+      return sum + record.quantity * (product?.averageCost ?? 0)
+    }, 0)
+    const stock = await getStockReport(localIds, localNames)
+
+    return {
+      salesCount: sales.filter((sale) => sale.status !== 'Anulada').length,
+      salesTotal,
+      profit,
+      cost,
+      realMargin: cost > 0 ? Math.round(profit / cost * 100) : 0,
+      losses,
+      locals: localSummaries,
+      products: productSummaries,
+      productsWithoutMovement,
+      damagedBySeller: [...sellerMap.values()].sort((left, right) => right.lossAtCost - left.lossAtCost),
+      postSales,
+      stock: stock.products,
+      stockTotalValue: stock.totalValue,
+    }
+  }
+
+  try {
+    const [locals, products, salesByLocal, damages, postSaleRecords] = await Promise.all([
+      listLocals(),
+      listProducts('all'),
+      Promise.all(localIds.map((localId) => (
+        listSalesByDateRange(localId, from, to, localNames[localId] ?? '')
+      ))),
+      Promise.all(localIds.map((localId) => listDamagedRecords(localId, from, to))),
+      listAfterSalesRecords(localIds, from, to),
+    ])
+    const sales = salesByLocal.flat()
+    const damageRecords = damages.flat()
+    const localSummaries: ReportLocalSummary[] = localIds.map((localId) => {
+      const localSales = sales.filter((sale) => sale.localId === localId && sale.status !== 'Anulada')
+      const salesTotal = localSales.reduce((sum, sale) => sum + sale.total, 0)
+      const cost = localSales.reduce((sum, sale) => (
+        sum + sale.lines.reduce((lineSum, line) => {
+          const product = products.find((item) => item.id === line.productId)
+            ?? products.find((item) => item.name === line.productName)
+          return lineSum + (product?.averageCost ?? 0) * line.quantity
+        }, 0)
+      ), 0)
+      const profit = salesTotal - cost
+      const localDamage = damageRecords.filter((record) => record.localId === localId)
+      const losses = localDamage.reduce((sum, record) => {
+        const product = products.find((item) => item.id === record.productId)
+        return sum + record.quantity * (product?.averageCost ?? 0)
+      }, 0)
+      return {
+        localId,
+        localName: localNames[localId] ?? locals.find((local) => local.id === localId)?.name ?? localId,
+        salesCount: localSales.length,
+        salesTotal,
+        profit,
+        cost,
+        realMargin: cost > 0 ? Math.round(profit / cost * 100) : 0,
+        losses,
+        lossCount: localDamage.reduce((sum, record) => sum + record.quantity, 0),
+      }
+    })
+    const productMap = new Map<string, ReportProductSummary>()
+    for (const sale of sales.filter((item) => item.status !== 'Anulada')) {
+      for (const line of sale.lines) {
+        const product = products.find((item) => item.id === line.productId)
+          ?? products.find((item) => item.name === line.productName)
+        const key = product?.id ?? line.productName
+        const current = productMap.get(key) ?? {
+          productId: key,
+          productName: line.productName,
+          units: 0,
+          sales: 0,
+          profit: 0,
+          averageCost: product?.averageCost ?? 0,
+        }
+        const unitPrice = line.unitPrice ?? product?.salePrice ?? 0
+        const averageCost = product?.averageCost ?? 0
+        current.units += line.quantity
+        current.sales += unitPrice * line.quantity
+        current.profit += (unitPrice - averageCost) * line.quantity
+        productMap.set(key, current)
+      }
+    }
+    const productSummaries = [...productMap.values()]
+      .sort((left, right) => right.units - left.units)
+    const soldNames = new Set(productSummaries.map((item) => item.productName))
+    const productsWithoutMovement = products
+      .filter((product) => product.status === 'active' && !soldNames.has(product.name))
+      .map((product) => product.name)
+    const sellerMap = new Map<string, ReportSellerDamage>()
+    for (const record of damageRecords) {
+      const product = products.find((item) => item.id === record.productId)
+      const current = sellerMap.get(record.sellerId) ?? {
+        sellerId: record.sellerId,
+        sellerName: record.sellerName,
+        units: 0,
+        lossAtCost: 0,
+      }
+      current.units += record.quantity
+      current.lossAtCost += record.quantity * (product?.averageCost ?? 0)
+      sellerMap.set(record.sellerId, current)
+    }
+    const salesTotal = sales
+      .filter((sale) => sale.status !== 'Anulada')
+      .reduce((sum, sale) => sum + sale.total, 0)
+    const cost = localSummaries.reduce((sum, local) => sum + local.cost, 0)
+    const profit = salesTotal - cost
+    const losses = damageRecords.reduce((sum, record) => {
+      const product = products.find((item) => item.id === record.productId)
+      return sum + record.quantity * (product?.averageCost ?? 0)
+    }, 0)
+    const stock = await getStockReport(localIds, localNames)
+    return {
+      salesCount: sales.filter((sale) => sale.status !== 'Anulada').length,
+      salesTotal,
+      profit,
+      cost,
+      realMargin: cost > 0 ? Math.round(profit / cost * 100) : 0,
+      losses,
+      locals: localSummaries,
+      products: productSummaries,
+      productsWithoutMovement,
+      damagedBySeller: [...sellerMap.values()].sort((left, right) => right.lossAtCost - left.lossAtCost),
+      postSales: postSalesRecords(postSaleRecords, localNames),
+      stock: stock.products,
+      stockTotalValue: stock.totalValue,
+    }
+  } catch (error) {
+    if (error instanceof ReportesServiceError) throw error
+    throw getError(error, 'No fue posible cargar los reportes. Intenta de nuevo.')
+  }
+}
+
+function postSalesRecords(
+  records: Awaited<ReturnType<typeof listAfterSalesRecords>>,
+  localNames: Record<string, string>,
+): ReportPostSale[] {
+  return records.map((record) => ({
+    id: record.id,
+    date: record.recordedAt.slice(0, 10),
+    type: record.type,
+    saleNumber: record.saleNumber,
+    localName: localNames[record.localId] ?? record.localName,
+    productName: record.returnedProductName,
+    detail: record.detail,
+    priceDifference: record.priceDifference,
+  }))
+}
