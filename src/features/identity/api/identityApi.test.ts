@@ -50,6 +50,32 @@ describe('identity session API', () => {
     expect(request.get).toHaveBeenCalledWith('/auth/me')
   })
 
+  it('includes the assigned store when the profile belongs to a manager', async () => {
+    request.get.mockResolvedValueOnce({
+      data: {
+        usuario: {
+          id_usuario: 35,
+          numero_documento: '1032456789',
+          nombres: 'Laura',
+          apellidos: 'Gómez',
+          rol: 'encargado',
+          modulos: ['sales'],
+          id_local: 3,
+          local_asignado: 'Local Centro',
+        },
+      },
+    })
+
+    await expect(identityApi.currentUser('1032456789')).resolves.toMatchObject({
+      usuario: {
+        id: '35',
+        role: 'ENCARGADO',
+        assignedStore: 'Local Centro',
+        assignedStoreId: '3',
+      },
+    })
+  })
+
   it('stores the access token returned by the refresh contract', async () => {
     request.post.mockResolvedValueOnce({
       data: {

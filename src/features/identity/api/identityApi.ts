@@ -21,6 +21,8 @@ interface ApiIdentityProfile {
   rol: 'dueno' | 'dueno_principal' | 'dueno_secundario' | 'encargado'
   tipo_dueno?: 'principal' | 'secundario'
   modulos: string[]
+  id_local?: number | string | null
+  local_asignado?: string | null
 }
 
 interface ApiCurrentUserResponse {
@@ -93,6 +95,10 @@ function mapApiProfile(
         ? 'DUEÑO_SECUNDARIO'
         : 'DUEÑO_PRINCIPAL',
     enabledModules: user.modulos,
+    ...(user.local_asignado !== undefined ? { assignedStore: user.local_asignado } : {}),
+    ...(user.id_local === undefined || user.id_local === null
+      ? {}
+      : { assignedStoreId: String(user.id_local) }),
   }
 }
 

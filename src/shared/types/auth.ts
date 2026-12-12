@@ -6,5 +6,7 @@ export interface AuthUser {
   name: string
   role: AuthRole
   enabledModules: string[]
+  assignedStore?: string | null
+  assignedStoreId?: string
   expiresAt?: string
 }

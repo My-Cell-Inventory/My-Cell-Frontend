@@ -1,7 +1,10 @@
+import { useState } from 'react'
 import { ThemeToggleButton } from '../components/ThemeToggleButton'
 import { useColombiaDateTime } from '../hooks/useColombiaDateTime'
 import { useAuth } from '../hooks/useAuth'
 import { useLocalSelection } from '../hooks/useLocalSelection'
+import { NotificationDrawer } from '../notifications/NotificationDrawer'
+import { useNotifications } from '../notifications/useNotifications'
 
 interface HeaderProps {
   pageTitle: string
@@ -54,6 +57,8 @@ export function Header({
 }: HeaderProps) {
   const { date, time, iso } = useColombiaDateTime()
   const { user } = useAuth()
+  const { unreadCount } = useNotifications()
+  const [isNotificationDrawerOpen, setIsNotificationDrawerOpen] = useState(false)
   const {
     locals,
     selectedLocalId,
@@ -87,6 +92,17 @@ export function Header({
         </div>
       </div>
       <div className="header-tools">
+        <button
+          className="header-notification-button"
+          type="button"
+          aria-label={`Notificaciones${unreadCount ? `, ${unreadCount} sin leer` : ''}`}
+          aria-haspopup="dialog"
+          aria-expanded={isNotificationDrawerOpen}
+          onClick={() => setIsNotificationDrawerOpen(true)}
+        >
+          <span aria-hidden="true">♟</span>
+          {unreadCount > 0 && <span className="header-notification-count">{unreadCount > 99 ? '99+' : unreadCount}</span>}
+        </button>
         {isOwner && (
           <label className="header-local-selector">
             <span aria-hidden="true">⌖</span>
@@ -122,6 +138,9 @@ export function Header({
         </div>
         <ThemeToggleButton />
       </div>
+      {isNotificationDrawerOpen && (
+        <NotificationDrawer onClose={() => setIsNotificationDrawerOpen(false)} />
+      )}
     </header>
   )
 }
