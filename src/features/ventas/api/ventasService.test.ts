@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { http } from '../../../shared/services/http'
-import { listPaymentMethods, registerSale } from './ventasService'
+import {
+  findSaleByNumber,
+  listDailySales,
+  listPaymentMethods,
+  listSalesByDateRange,
+  registerSale,
+} from './ventasService'
 
 vi.mock('../../../shared/services/http', () => ({
   http: {
@@ -124,6 +130,137 @@ describe('ventas service', () => {
     })).rejects.toMatchObject({
       status: 500,
       message: 'No fue posible registrar la venta. Intenta de nuevo.',
+    })
+  })
+
+  it('loads the manager daily sales and cash summary for the assigned local', async () => {
+    vi.mocked(http.get).mockResolvedValue({
+      data: {
+        ventas: [{
+          id_venta: 4,
+          numero_venta: 1052,
+          fecha: '2026-12-12',
+          hora: '10:33',
+          id_local: 'local-1',
+          local: 'Local Centro',
+          lineas: [{
+            cantidad: 1,
+            nombre_producto: 'Vidrio templado iPhone 13',
+            dias_garantia: 15,
+            fecha_vencimiento_garantia: '2026-12-27',
+          }],
+          vendedor: 'Kevin Arango',
+          medio_pago: 'Efectivo',
+          total: 23000,
+          ganancia: 14000,
+          estado: 'Activa',
+        }],
+        resumen_caja: { ingresos: 23000, egresos: 4000, saldo: 19000 },
+      },
+    } as never)
+
+    await expect(listDailySales('local-1', 'Local Centro')).resolves.toEqual({
+      sales: [{
+        id: '4',
+        saleNumber: '1052',
+        soldAt: '2026-12-12T10:33-05:00',
+        localId: 'local-1',
+        localName: 'Local Centro',
+        lines: [{
+          productName: 'Vidrio templado iPhone 13',
+          quantity: 1,
+          warrantyDays: 15,
+          warrantyExpiresAt: '2026-12-27',
+        }],
+        sellerName: 'Kevin Arango',
+        paymentMethodName: 'Efectivo',
+        total: 23000,
+        profit: 14000,
+        status: 'Activa',
+      }],
+      cashSummary: { income: 23000, expenses: 4000, balance: 19000 },
+    })
+    expect(http.get).toHaveBeenCalledWith('/ventas/dia', {
+      params: { local: 'local-1' },
+      mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('queries the owner history by local and date range', async () => {
+    vi.mocked(http.get).mockResolvedValue({
+      data: [{
+        numero_venta: '1048',
+        fecha: '2026-12-12',
+        local: { id: 'local-1', nombre: 'Local Centro' },
+        productos: [{ nombre: 'Funda iPhone 14 negra', cantidad: 2 }],
+        vendedor: { nombre: 'Kevin Arango' },
+        forma_pago: 'Efectivo',
+        total: 40000,
+        ganancia: 26000,
+        estado: 'Activa',
+      }],
+    } as never)
+
+    await expect(listSalesByDateRange(
+      'local-1',
+      '2026-12-05',
+      '2026-12-12',
+      'Local Centro',
+    )).resolves.toMatchObject([{
+      saleNumber: '1048',
+      localId: 'local-1',
+      localName: 'Local Centro',
+      total: 40000,
+      profit: 26000,
+      lines: [{ productName: 'Funda iPhone 14 negra', quantity: 2 }],
+    }])
+    expect(http.get).toHaveBeenCalledWith('/ventas', {
+      params: { local: 'local-1', desde: '2026-12-05', hasta: '2026-12-12' },
+      mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('looks up warranty data by sale number within the manager local', async () => {
+    vi.mocked(http.get).mockResolvedValue({
+      data: {
+        venta: {
+          numero_venta: '1048',
+          fecha: '2026-12-12',
+          lineas: [{
+            nombre_producto: 'Funda iPhone 14 negra',
+            cantidad: 1,
+            dias_garantia: 30,
+            fecha_vencimiento_garantia: '2027-01-11',
+            garantia_vigente: true,
+          }],
+          total: 20000,
+        },
+      },
+    } as never)
+
+    await expect(findSaleByNumber('1048', 'local-1', 'Local Centro')).resolves.toMatchObject({
+      saleNumber: '1048',
+      soldAt: '2026-12-12',
+      localId: 'local-1',
+      lines: [{
+        productName: 'Funda iPhone 14 negra',
+        warrantyDays: 30,
+        warrantyExpiresAt: '2027-01-11',
+        warrantyCurrent: true,
+      }],
+    })
+    expect(http.get).toHaveBeenCalledWith('/ventas/buscar', {
+      params: { numero: '1048', local: 'local-1' },
+      mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('shows a not-found error for an unknown sale number', async () => {
+    vi.mocked(http.get).mockRejectedValue(apiError(404, { detail: 'Not found' }) as never)
+
+    await expect(findSaleByNumber('9999', 'local-1')).rejects.toMatchObject({
+      status: 404,
+      message: 'No encontramos una venta con ese número.',
     })
   })
 })

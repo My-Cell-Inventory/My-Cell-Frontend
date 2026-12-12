@@ -286,7 +286,18 @@ export function NewSaleScreen() {
         quantity: line.quantity,
       })),
     }
-    const result = await submit(request)
+    const result = await submit(request, {
+      localName: isOwner ? selectedLocal?.name ?? '' : assignedLocalName,
+      paymentMethodName: selectedPaymentMethod?.name ?? '',
+      sellerName: selectedSeller?.name ?? null,
+      lines: cart.map((line) => ({
+        productName: line.product.name,
+        quantity: line.quantity,
+        ...(line.product.warrantyDays !== undefined
+          ? { warrantyDays: line.product.warrantyDays }
+          : {}),
+      })),
+    })
     if (!result || !selectedPaymentMethod) return
 
     const receiptData: SaleReceipt = {

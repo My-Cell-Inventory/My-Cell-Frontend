@@ -17,14 +17,14 @@ import { ManagerCatalogScreen } from '../../features/productos/screens/ManagerCa
 const ManualEntryScreen = lazy(() => import(
   '../../features/inventario/screens/ManualEntryScreen'
 ).then((module) => ({ default: module.ManualEntryScreen })))
-const NewSaleScreen = lazy(() => import(
-  '../../features/ventas/screens/NewSaleScreen'
-).then((module) => ({ default: module.NewSaleScreen })))
+const SalesModuleScreen = lazy(() => import(
+  '../../features/ventas/screens/SalesModuleScreen'
+).then((module) => ({ default: module.SalesModuleScreen })))
 
 function SalesRoute() {
   return (
     <Suspense fallback={<div className="inventory-loading-fallback" role="status">Cargando ventas…</div>}>
-      <NewSaleScreen />
+      <SalesModuleScreen />
     </Suspense>
   )
 }
