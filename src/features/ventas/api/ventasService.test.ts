@@ -341,8 +341,8 @@ describe('ventas service', () => {
         warrantyCurrent: true,
       }],
     })
-    expect(http.get).toHaveBeenCalledWith('/ventas/buscar', {
-      params: { numero: '1048', local: 'local-1' },
+    expect(http.get).toHaveBeenCalledWith('/ventas/1048', {
+      params: { local: 'local-1' },
       mycellSkipGlobalErrorToast: true,
     })
   })

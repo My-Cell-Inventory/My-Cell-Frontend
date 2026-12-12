@@ -212,10 +212,109 @@ async function registerAfterSalesWithApi(request: AfterSalesOperationRequest) {
 
 export async function listAfterSalesRecords(localIds: string[]) {
   if (!isDemoAuthEnabled) {
-    throw new AfterSalesServiceError(
-      'El historial de cambios y garantías estará disponible cuando se configure la API de postventa.',
-      501,
-    )
+    const records = await Promise.all(localIds.map(async (localId) => {
+      try {
+        const { data } = await http.get<unknown>('/postventas', {
+          params: { local: localId },
+          mycellSkipGlobalErrorToast: true,
+        })
+        const values = Array.isArray(data)
+          ? data
+          : isRecord(data) && Array.isArray(data.postventas)
+            ? data.postventas
+            : isRecord(data) && Array.isArray(data.cambios_garantias)
+              ? data.cambios_garantias
+              : undefined
+        if (!values) {
+          throw new AfterSalesServiceError(
+            'La respuesta del historial de cambios y garantías no tiene un formato válido.',
+            500,
+          )
+        }
+        return values.map((value, index): AfterSalesRecord => {
+          if (!isRecord(value)) {
+            throw new AfterSalesServiceError(
+              'La respuesta del historial de cambios y garantías no tiene un formato válido.',
+              500,
+            )
+          }
+          const type = String(value.tipo ?? value.type ?? '').normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLocaleLowerCase()
+          if (type !== 'cambio' && type !== 'garantia') {
+            throw new AfterSalesServiceError(
+              'La respuesta del historial de cambios y garantías contiene un tipo no válido.',
+              500,
+            )
+          }
+          const saleNumber = value.numero_venta ?? value.saleNumber ?? value.venta
+          const returnedName = value.nombre_producto_devuelto
+            ?? value.producto_devuelto
+            ?? value.devuelto
+            ?? ''
+          const deliveredName = value.nombre_producto_entregado
+            ?? value.producto_entregado
+            ?? value.entregado
+            ?? ''
+          const detail = value.descripcion
+            ?? value.detalle
+            ?? (type === 'cambio' ? 'Cambio registrado' : 'Garantía registrada')
+          const difference = value.diferencia ?? value.diferencia_precio ?? 0
+          const recordedAt = value.registrado_en
+            ?? value.fecha
+            ?? value.createdAt
+            ?? new Date().toISOString()
+          const localName = value.nombre_local
+            ?? value.local
+            ?? localId
+          if (
+            (typeof saleNumber !== 'string' && typeof saleNumber !== 'number')
+            || typeof returnedName !== 'string'
+            || typeof deliveredName !== 'string'
+            || typeof detail !== 'string'
+            || typeof difference !== 'number'
+            || typeof recordedAt !== 'string'
+            || typeof localName !== 'string'
+          ) {
+            throw new AfterSalesServiceError(
+              'La respuesta del historial de cambios y garantías tiene datos incompletos.',
+              500,
+            )
+          }
+          return {
+            id: String(value.id_postventa ?? value.id ?? `postventa-${localId}-${index}`),
+            type: type === 'cambio' ? 'Cambio' : 'Garantía',
+            saleNumber: String(saleNumber),
+            lineIndex: Number(value.linea ?? value.lineIndex ?? 0),
+            localId,
+            localName,
+            recordedAt,
+            returnedProductName: returnedName,
+            deliveredProductName: deliveredName,
+            detail,
+            priceDifference: difference,
+            registeredBy: typeof value.registrado_por === 'string'
+              ? value.registrado_por
+              : typeof value.usuario === 'string'
+                ? value.usuario
+                : 'Usuario',
+          }
+        })
+      } catch (error) {
+        if (error instanceof AfterSalesServiceError) throw error
+        if (axios.isAxiosError(error)) {
+          throw new AfterSalesServiceError(
+            'No fue posible cargar el historial de cambios y garantías.',
+            error.response?.status ?? 500,
+          )
+        }
+        throw new AfterSalesServiceError(
+          'No fue posible cargar el historial de cambios y garantías.',
+          500,
+        )
+      }
+    }))
+    return records.flat().sort((left, right) => right.recordedAt.localeCompare(left.recordedAt))
   }
   const allowedLocals = new Set(localIds)
   return readAfterSalesRecords()

@@ -468,7 +468,7 @@ export function SaleSearchScreen() {
         }
       }
       showToast(
-        operation.type === 'Cambio' ? 'Cambio registrado.' : 'Garantía registrada.',
+        operation.type === 'Cambio' ? 'Cambio registrado' : 'Garantía registrada',
         'success',
       )
       setOperation(null)
@@ -490,7 +490,10 @@ export function SaleSearchScreen() {
       setOperationError(message)
       setOperationFieldErrors(error instanceof AfterSalesServiceError ? error.fieldErrors : {})
       if (error instanceof AfterSalesServiceError && error.status >= 500) {
-        showToast(message, 'error')
+        showToast(message, 'error', {
+          label: 'Reintentar',
+          onClick: () => { void registerOperation(details) },
+        })
       }
     } finally {
       setIsSubmitting(false)
