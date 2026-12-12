@@ -8765,12 +8765,14 @@ input:focus-visible {
   }
 
   .sales-history-filters {
+    align-items: stretch;
+    flex-direction: column;
     gap: 9px;
     padding: 14px;
   }
 
   .sales-history-filters label {
-    width: calc(50% - 5px);
+    width: 100%;
   }
 
   .sales-history-filters .button-primary {

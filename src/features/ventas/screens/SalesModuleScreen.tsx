@@ -23,6 +23,7 @@ export function SalesModuleScreen() {
   let view: SalesView = 'new'
   if (isManager) {
     if (requestedView === 'daily') view = 'daily'
+    if (requestedView === 'history') view = 'history'
     if (requestedView === 'search' || action === 'search') view = 'search'
   } else if (requestedView === 'history' || requestedView === 'daily') {
     view = 'history'
@@ -32,6 +33,7 @@ export function SalesModuleScreen() {
     ? [
       { key: 'new' as const, label: 'Nueva venta', path: basePath },
       { key: 'daily' as const, label: 'Ventas de hoy', path: `${basePath}?view=daily` },
+      { key: 'history' as const, label: 'Consultar ventas', path: `${basePath}?view=history` },
       { key: 'search' as const, label: 'Buscar venta', path: `${basePath}?view=search` },
     ]
     : [

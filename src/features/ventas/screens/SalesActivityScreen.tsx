@@ -110,10 +110,14 @@ function SaleProducts({ lines }: { lines: SaleRecordLine[] }) {
 function SalesTable({
   sales,
   isOwner,
+  showDate,
+  showLocal,
   onCancelSale,
 }: {
   sales: SaleRecord[]
   isOwner: boolean
+  showDate: boolean
+  showLocal: boolean
   onCancelSale?: (sale: SaleRecord) => void
 }) {
   return (
@@ -123,9 +127,9 @@ function SalesTable({
           <thead>
             <tr>
               <th>N.º</th>
-              {isOwner && <th>Fecha</th>}
+              {showDate && <th>Fecha</th>}
               <th>Hora</th>
-              {isOwner && <th>Local</th>}
+              {showLocal && <th>Local</th>}
               <th>Productos</th>
               <th>Vendedor</th>
               <th>Pago</th>
@@ -141,9 +145,9 @@ function SalesTable({
               return (
                 <tr key={`${sale.localId}-${sale.id}`}>
                   <td><strong className="sales-record-number">#{sale.saleNumber}</strong></td>
-                  {isOwner && <td>{formatDate(sale.soldAt)}</td>}
+                  {showDate && <td>{formatDate(sale.soldAt)}</td>}
                   <td>{formatTime(sale.soldAt)}</td>
-                  {isOwner && <td>{sale.localName || '—'}</td>}
+                  {showLocal && <td>{sale.localName || '—'}</td>}
                   <td><SaleProducts lines={sale.lines} /></td>
                   <td>{sale.sellerName || '—'}</td>
                   <td><span className="sales-payment-badge">{sale.paymentMethodName}</span></td>
@@ -195,9 +199,9 @@ function SalesTable({
                 </p>
               )}
               <div className="sales-record-card-meta">
-                {isOwner && <span>{formatDate(sale.soldAt)}</span>}
+                {showDate && <span>{formatDate(sale.soldAt)}</span>}
                 <span>{formatTime(sale.soldAt)}</span>
-                {isOwner && sale.localName && <span>{sale.localName}</span>}
+                {showLocal && sale.localName && <span>{sale.localName}</span>}
               </div>
               <div className="sales-record-card-products"><SaleProducts lines={sale.lines} /></div>
               <div className="sales-record-card-details">
@@ -238,18 +242,30 @@ function SalesSkeleton({ count = 4 }: { count?: number }) {
 function SalesList({
   sales,
   isOwner,
+  showDate,
+  showLocal,
   emptyMessage,
   onCancelSale,
 }: {
   sales: SaleRecord[]
   isOwner: boolean
+  showDate?: boolean
+  showLocal?: boolean
   emptyMessage: string
   onCancelSale?: (sale: SaleRecord) => void
 }) {
   if (!sales.length) {
     return <div className="sales-activity-empty"><EmptyState message={emptyMessage} /></div>
   }
-  return <SalesTable sales={sales} isOwner={isOwner} onCancelSale={onCancelSale} />
+  return (
+    <SalesTable
+      sales={sales}
+      isOwner={isOwner}
+      showDate={showDate ?? isOwner}
+      showLocal={showLocal ?? isOwner}
+      onCancelSale={onCancelSale}
+    />
+  )
 }
 
 function SaleLookupResult({ sale }: { sale: SaleRecord }) {
@@ -346,7 +362,7 @@ export function SalesActivityScreen({ mode }: { mode: SalesActivityMode }) {
     to: today,
   })
   const [dateError, setDateError] = useState('')
-  const historyLocals = mode === 'history' && isOwner ? targetLocals : noSalesLocals
+  const historyLocals = mode === 'history' ? targetLocals : noSalesLocals
   const daily = useDailySales(dailyLocals)
   const history = useSalesHistory(historyLocals, appliedRange.from, appliedRange.to)
   const cancellation = useAnularVenta()
@@ -429,11 +445,13 @@ export function SalesActivityScreen({ mode }: { mode: SalesActivityMode }) {
   if (mode === 'history') {
     const activeSales = history.sales.filter((sale) => saleStatus(sale.status).className === 'is-active')
     const total = activeSales.reduce((sum, sale) => sum + sale.total, 0)
-    const profits = activeSales.filter((sale) => sale.profit !== undefined)
+    const profits = isOwner ? activeSales.filter((sale) => sale.profit !== undefined) : []
     const totalProfit = profits.reduce((sum, sale) => sum + (sale.profit ?? 0), 0)
-    const localLabel = localSelection.selectedLocalId === 'all'
-      ? 'Todos los locales'
-      : selectedLocal?.name ?? 'Local seleccionado'
+    const localLabel = !isOwner
+      ? assignedLocalName
+      : localSelection.selectedLocalId === 'all'
+        ? 'Todos los locales'
+        : selectedLocal?.name ?? 'Local seleccionado'
 
     return (
       <>
@@ -441,7 +459,10 @@ export function SalesActivityScreen({ mode }: { mode: SalesActivityMode }) {
         <header className="sales-activity-heading">
           <div>
             <h1 id="sales-activity-title">Ventas</h1>
-            <p>Consulta las ventas de {localLabel.toLocaleLowerCase()} por fecha.</p>
+            <p>
+              Consulta las ventas de {localLabel.toLocaleLowerCase()} por fecha.
+              {!isOwner && ' Solo puedes consultar tu local asignado.'}
+            </p>
           </div>
         </header>
         <section className="sales-activity-panel">
@@ -477,6 +498,8 @@ export function SalesActivityScreen({ mode }: { mode: SalesActivityMode }) {
           {dateError && <p className="form-error sales-date-error" role="alert">{dateError}</p>}
           {history.isLoading ? (
             <SalesSkeleton />
+          ) : history.error && history.errorStatus === 400 ? (
+            <p className="form-error sales-date-error" role="alert">{history.error}</p>
           ) : history.error ? (
             <div className="sales-activity-error" role="alert">
               <EmptyState message={history.error} />
@@ -487,14 +510,16 @@ export function SalesActivityScreen({ mode }: { mode: SalesActivityMode }) {
           ) : (
             <SalesList
               sales={history.sales}
-              isOwner
+              isOwner={isOwner}
+              showDate
+              showLocal
               emptyMessage="No hay ventas registradas en este rango de fechas."
-              onCancelSale={openCancelSale}
+              onCancelSale={isOwner ? openCancelSale : undefined}
             />
           )}
         </section>
       </section>
-      {saleToCancel && (
+      {isOwner && saleToCancel && (
         <AnularVentaModal
           sale={saleToCancel}
           isSubmitting={cancellation.isSubmitting}
