@@ -36,6 +36,7 @@ export interface AfterSalesOperationRequest {
   lineIndex: number
   actorName: string
   newProductId?: string
+  newProductName?: string
   returnedCondition?: 'good' | 'defective'
   defectDescription?: string
   deliverReplacement?: boolean
@@ -43,10 +44,16 @@ export interface AfterSalesOperationRequest {
 
 export class AfterSalesServiceError extends Error {
   readonly status: number
+  readonly fieldErrors: Partial<Record<'newProductId' | 'returnedCondition', string>>
 
-  constructor(message: string, status = 400) {
+  constructor(
+    message: string,
+    status = 400,
+    fieldErrors: Partial<Record<'newProductId' | 'returnedCondition', string>> = {},
+  ) {
     super(message)
     this.name = 'AfterSalesServiceError'
     this.status = status
+    this.fieldErrors = fieldErrors
   }
 }
