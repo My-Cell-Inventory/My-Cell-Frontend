@@ -2517,6 +2517,116 @@ input:focus-visible {
   box-shadow: 0 5px 16px rgb(22 37 75 / 4%);
 }
 
+.manager-catalog-page {
+  display: flex;
+  max-width: 1200px;
+  flex-direction: column;
+  gap: 18px;
+  margin: 0 auto;
+  padding: 22px 0;
+}
+
+.manager-catalog-page .products-heading {
+  margin: 0;
+}
+
+.manager-catalog-search {
+  display: flex;
+  width: min(100%, 520px);
+  min-height: 44px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 13px;
+  border: 1px solid var(--color-border);
+  border-radius: 11px;
+  color: var(--color-muted);
+  background: var(--color-surface);
+}
+
+.manager-catalog-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  color: var(--color-text);
+  background: transparent;
+  font: inherit;
+}
+
+.manager-catalog-grid,
+.manager-catalog-skeleton {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.manager-catalog-card {
+  display: flex;
+  min-height: 112px;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 17px;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-surface);
+  box-shadow: 0 5px 16px rgb(22 37 75 / 4%);
+}
+
+.manager-catalog-card h2 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.manager-catalog-card strong {
+  color: var(--color-blue);
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.manager-catalog-skeleton span {
+  min-height: 112px;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: linear-gradient(90deg, var(--color-page), var(--color-border), var(--color-page));
+  background-size: 200% 100%;
+  animation: locales-skeleton-pulse 1.2s ease-in-out infinite;
+}
+
+.manager-catalog-error,
+.manager-catalog-empty {
+  display: grid;
+  min-height: 180px;
+  place-items: center;
+  align-content: center;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-surface);
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  .manager-catalog-page {
+    gap: 14px;
+    padding: 16px 0 24px;
+  }
+
+  .manager-catalog-grid,
+  .manager-catalog-skeleton {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .manager-catalog-card {
+    min-height: 96px;
+    padding: 15px;
+  }
+}
+
 .users-table-scroll {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;

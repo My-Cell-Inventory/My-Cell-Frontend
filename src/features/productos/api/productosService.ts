@@ -5,6 +5,7 @@ import { calculateSuggestedPrice } from '../utils/suggestedPrice'
 import type {
   PriceHistoryRecord,
   ProductCategory,
+  CatalogProduct,
   ProductCost,
   ProductFormValues,
   ProductRecord,
@@ -362,6 +363,66 @@ export async function listProducts(localId = 'all'): Promise<ProductRecord[]> {
   } catch (error) {
     if (error instanceof ProductosServiceError) throw error
     throw getApiError(error, 'No fue posible cargar los productos.')
+  }
+}
+
+export async function listCatalog(localId: string): Promise<CatalogProduct[]> {
+  if (!localId) {
+    throw new ProductosServiceError('No tienes un local asignado.', 400)
+  }
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    return readProducts()
+      .flatMap((product) => {
+        const stock = product.stockByLocal?.[localId] ?? product.stockTotal
+        if (product.status !== 'active' || product.salePrice === null || stock <= 0) return []
+        return [{
+          id: product.id,
+          name: product.name,
+          salePrice: product.salePrice,
+        }]
+      })
+  }
+
+  try {
+    const { data } = await http.get<unknown>('/catalogo', {
+      params: { local: localId },
+      mycellSkipGlobalErrorToast: true,
+    })
+    if (!Array.isArray(data)) {
+      throw new ProductosServiceError('La respuesta del catálogo tiene un formato inválido.', 500)
+    }
+
+    return data.map((value) => {
+      if (!value || typeof value !== 'object') {
+        throw new ProductosServiceError('La respuesta del catálogo tiene un formato inválido.', 500)
+      }
+      const product = value as {
+        id_producto?: unknown
+        nombre?: unknown
+        precio_venta?: unknown
+      }
+      if (
+        (typeof product.id_producto !== 'string' && typeof product.id_producto !== 'number')
+        || typeof product.nombre !== 'string'
+        || typeof product.precio_venta !== 'number'
+        || !Number.isFinite(product.precio_venta)
+      ) {
+        throw new ProductosServiceError('La respuesta del catálogo tiene un formato inválido.', 500)
+      }
+      return {
+        id: String(product.id_producto),
+        name: product.nombre,
+        salePrice: product.precio_venta,
+      }
+    })
+  } catch (error) {
+    if (error instanceof ProductosServiceError) throw error
+    const serviceError = getApiError(error, 'No fue posible cargar el catálogo.')
+    if (serviceError.status === 403) {
+      throw new ProductosServiceError('No tienes permiso', 403)
+    }
+    throw serviceError
   }
 }
 

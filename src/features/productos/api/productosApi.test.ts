@@ -16,6 +16,7 @@ vi.mock('../../identity/demo/isDemoAuthEnabled', () => ({
 import {
   deleteProduct,
   ProductosServiceError,
+  listCatalog,
   listPendingProducts,
   listPriceHistory,
 } from './productosService'
@@ -59,6 +60,53 @@ describe('product API queries', () => {
     await expect(listPriceHistory('producto-1')).rejects.toMatchObject({
       status: 500,
       message: 'Error del servidor',
+    })
+  })
+
+  it('loads the manager catalog for the assigned local and only maps name and sale price', async () => {
+    request.get.mockResolvedValueOnce({
+      data: [{
+        id_producto: 41,
+        nombre: 'Funda iPhone',
+        precio_venta: 12000,
+        costo_promedio: 4500,
+        margen: 167,
+        stock_total: 24,
+      }],
+    })
+
+    await expect(listCatalog('local-7')).resolves.toEqual([{
+      id: '41',
+      name: 'Funda iPhone',
+      salePrice: 12000,
+    }])
+    expect(request.get).toHaveBeenCalledWith('/catalogo', {
+      params: { local: 'local-7' },
+      mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('maps forbidden manager catalog access to the required message', async () => {
+    request.get.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 403, data: { message: 'Acceso denegado' } },
+    })
+
+    await expect(listCatalog('local-7')).rejects.toMatchObject({
+      status: 403,
+      message: 'No tienes permiso',
+    })
+  })
+
+  it('surfaces catalog server failures for the screen retry action', async () => {
+    request.get.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 500, data: { message: 'Servicio no disponible' } },
+    })
+
+    await expect(listCatalog('local-7')).rejects.toMatchObject({
+      status: 500,
+      message: 'Servicio no disponible',
     })
   })
 
