@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { http } from '../../../shared/services/http'
 import type { AfterSalesOperationRequest } from '../types'
-import { registerAfterSalesOperation } from './postventaService'
+import { listAfterSalesRecords, registerAfterSalesOperation } from './postventaService'
 
 vi.mock('../../../shared/services/http', () => ({
   http: {
+    get: vi.fn(),
     post: vi.fn(),
   },
 }))
@@ -157,6 +158,42 @@ describe('post-sale API exchange registration', () => {
     })).rejects.toMatchObject({
       status: 400,
       fieldErrors: { defectDescription: 'Describe el defecto.' },
+    })
+  })
+
+  it('lists post-sale records with local and date-range filters', async () => {
+    vi.mocked(http.get).mockResolvedValueOnce({
+      data: [{
+        id_postventa: 31,
+        tipo: 'cambio',
+        numero_venta: '1048',
+        nombre_producto_devuelto: 'Funda iPhone 14 negra',
+        nombre_producto_entregado: 'Funda Samsung A54 transparente',
+        descripcion: 'Buen estado',
+        diferencia: -2100,
+        registrado_en: '2026-12-12T14:00:00-05:00',
+        nombre_local: 'Local Centro',
+        registrado_por: 'Laura Gómez',
+      }],
+    } as never)
+
+    await expect(listAfterSalesRecords(
+      ['local-1'],
+      '2026-12-01',
+      '2026-12-12',
+    )).resolves.toMatchObject([{
+      type: 'Cambio',
+      saleNumber: '1048',
+      localId: 'local-1',
+      priceDifference: -2100,
+    }])
+    expect(http.get).toHaveBeenCalledWith('/postventas', {
+      params: {
+        local: 'local-1',
+        desde: '2026-12-01',
+        hasta: '2026-12-12',
+      },
+      mycellSkipGlobalErrorToast: true,
     })
   })
 

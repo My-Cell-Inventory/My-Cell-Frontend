@@ -210,12 +210,16 @@ async function registerAfterSalesWithApi(request: AfterSalesOperationRequest) {
   }
 }
 
-export async function listAfterSalesRecords(localIds: string[]) {
+export async function listAfterSalesRecords(
+  localIds: string[],
+  from = '',
+  to = '',
+) {
   if (!isDemoAuthEnabled) {
     const records = await Promise.all(localIds.map(async (localId) => {
       try {
         const { data } = await http.get<unknown>('/postventas', {
-          params: { local: localId },
+          params: { local: localId, ...(from ? { desde: from } : {}), ...(to ? { hasta: to } : {}) },
           mycellSkipGlobalErrorToast: true,
         })
         const values = Array.isArray(data)
@@ -319,6 +323,10 @@ export async function listAfterSalesRecords(localIds: string[]) {
   const allowedLocals = new Set(localIds)
   return readAfterSalesRecords()
     .filter((record) => allowedLocals.has(record.localId))
+    .filter((record) => {
+      const date = toBogotaDate(record.recordedAt)
+      return (!from || date >= from) && (!to || date <= to)
+    })
     .sort((left, right) => right.recordedAt.localeCompare(left.recordedAt))
 }
 

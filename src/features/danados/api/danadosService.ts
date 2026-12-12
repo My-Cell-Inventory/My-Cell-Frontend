@@ -200,16 +200,21 @@ function makeRecord(request: DamagedRequest, id = `damaged-${Date.now()}`): Dama
   }
 }
 
-export async function listDamagedRecords(localId: string): Promise<DamagedRecord[]> {
+export async function listDamagedRecords(
+  localId: string,
+  from = '',
+  to = '',
+): Promise<DamagedRecord[]> {
   if (!localId) throw new DanadosServiceError('Selecciona un local para consultar los daños.', 400)
   if (isDemoAuthEnabled) {
     return readDemoRecords()
       .filter((record) => record.localId === localId)
+      .filter((record) => (!from || record.date >= from) && (!to || record.date <= to))
       .sort((left, right) => right.date.localeCompare(left.date))
   }
   try {
     const { data } = await http.get<unknown>('/danados', {
-      params: { local: localId },
+      params: { local: localId, ...(from ? { desde: from } : {}), ...(to ? { hasta: to } : {}) },
       mycellSkipGlobalErrorToast: true,
     })
     const records = Array.isArray(data)
