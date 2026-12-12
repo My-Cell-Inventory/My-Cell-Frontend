@@ -12,6 +12,13 @@ export interface SaleRequest {
   lines: SaleLineRequest[]
 }
 
+export interface SaleDisplayMetadata {
+  localName: string
+  paymentMethodName: string
+  sellerName: string | null
+  lines: SaleRecordLine[]
+}
+
 export interface PaymentMethodRecord {
   id: string
   name: 'Efectivo' | 'Transferencia'
@@ -22,6 +29,39 @@ export type SaleField = 'localId' | 'paymentMethodId' | 'sellerId' | 'lines'
 export interface SaleResult {
   saleNumber: string
   total: number
+}
+
+export interface SaleRecordLine {
+  productName: string
+  quantity: number
+  warrantyDays?: number
+  warrantyExpiresAt?: string
+  warrantyCurrent?: boolean
+}
+
+export interface SaleRecord {
+  id: string
+  saleNumber: string
+  soldAt: string
+  localId: string
+  localName: string
+  lines: SaleRecordLine[]
+  sellerName: string | null
+  paymentMethodName: string
+  total: number
+  profit?: number
+  status: string
+}
+
+export interface CashSummary {
+  income: number
+  expenses: number
+  balance: number
+}
+
+export interface DailySalesResult {
+  sales: SaleRecord[]
+  cashSummary: CashSummary
 }
 
 export interface SaleCatalogProduct {

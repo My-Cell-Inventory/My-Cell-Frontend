@@ -1,7 +1,12 @@
 import { useCallback, useState } from 'react'
 import { useToast } from '../../../shared/ui/toast/useToast'
 import { registerSale, VentasServiceError } from '../api/ventasService'
-import type { SaleField, SaleRequest, SaleResult } from '../types'
+import type {
+  SaleDisplayMetadata,
+  SaleField,
+  SaleRequest,
+  SaleResult,
+} from '../types'
 
 export function useNewSale() {
   const { showToast } = useToast()
@@ -9,12 +14,15 @@ export function useNewSale() {
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<SaleField, string>>>({})
 
-  const submit = useCallback(async (request: SaleRequest): Promise<SaleResult | null> => {
+  const submit = useCallback(async (
+    request: SaleRequest,
+    metadata?: SaleDisplayMetadata,
+  ): Promise<SaleResult | null> => {
     setIsSubmitting(true)
     setError('')
     setFieldErrors({})
     try {
-      return await registerSale(request)
+      return await registerSale(request, metadata)
     } catch (requestError) {
       const serviceError = requestError instanceof VentasServiceError
         ? requestError

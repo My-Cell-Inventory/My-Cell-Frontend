@@ -186,7 +186,6 @@ const quickActions: readonly QuickAction[] = [
     label: 'Buscar venta',
     icon: '⌕',
     tone: 'light',
-    ownerPath: `${routes.owner.modules.sales}?action=search`,
     managerPath: `${routes.manager.modules.sales}?action=search`,
   },
   {
