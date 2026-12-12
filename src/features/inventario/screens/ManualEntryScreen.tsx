@@ -213,7 +213,7 @@ export function ManualEntryScreen() {
   }
 
   const handleRegistered = async (load: ManualLoadRecord) => {
-    showToast('Carga registrada exitosamente', 'success')
+    showToast('Carga registrada', 'success')
     setTab('history')
     try {
       await recordDemoAuditEntry({
@@ -666,20 +666,26 @@ export function ManualEntryScreen() {
                 )}
               </div>
               <div className="inventory-table-wrap">
-                <table className="inventory-table">
-                  <thead><tr><th>Producto</th><th>Categoría</th><th>Cantidad</th><th>Costo unitario</th><th>Subtotal</th></tr></thead>
-                  <tbody>
-                    {selectedLoad.lines.map((line, index) => (
-                      <tr key={`${line.productId}-${index}`}>
-                        <td>{line.productName}</td>
-                        <td>{line.categoryName || 'Sin categoría'}</td>
-                        <td>{line.quantity}</td>
-                        <td>{formatCurrency(line.unitCost)}</td>
-                        <td>{formatCurrency(line.quantity * line.unitCost)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                {selectedLoad.lines.length > 0 ? (
+                  <table className="inventory-table">
+                    <thead><tr><th>Producto</th><th>Categoría</th><th>Cantidad</th><th>Costo unitario</th><th>Subtotal</th></tr></thead>
+                    <tbody>
+                      {selectedLoad.lines.map((line, index) => (
+                        <tr key={`${line.productId}-${index}`}>
+                          <td>{line.productName}</td>
+                          <td>{line.categoryName || 'Sin categoría'}</td>
+                          <td>{line.quantity}</td>
+                          <td>{formatCurrency(line.unitCost)}</td>
+                          <td>{formatCurrency(line.quantity * line.unitCost)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <p className="form-error" role="status">
+                    El listado no incluye el detalle de productos de esta carga.
+                  </p>
+                )}
               </div>
               <div className="inventory-load-detail-cards">
                 {selectedLoad.lines.map((line, index) => (
