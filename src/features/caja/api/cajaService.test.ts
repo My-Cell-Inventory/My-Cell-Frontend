@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { http } from '../../../shared/services/http'
 import {
+  getCashExpectedForClose,
   listCashDashboard,
+  listCashClosures,
+  registerCashClosure,
   registerWithdrawal,
   summarizeCashDashboard,
   validateCashWithdrawalAvailability,
@@ -107,6 +110,102 @@ describe('caja service', () => {
     })
     expect(() => validateCashWithdrawalAvailability(11000, 'Transferencia', 10000))
       .not.toThrow()
+  })
+
+  it('loads the full expected amount for a close, including transfers', async () => {
+    vi.mocked(http.get).mockResolvedValue({ data: { monto_esperado: 159900 } } as never)
+
+    await expect(getCashExpectedForClose('local-1')).resolves.toBe(159900)
+    expect(http.get).toHaveBeenCalledWith('/caja/esperado', {
+      params: { local: 'local-1' },
+      mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('loads closure history with the local and difference details', async () => {
+    vi.mocked(http.get).mockResolvedValue({
+      data: {
+        cierres: [{
+          id_cierre: 7,
+          id_local: 'local-1',
+          local: 'Local Centro',
+          fecha_cierre: todayInBogota(),
+          monto_esperado: 85000,
+          monto_contado: 84900,
+          diferencia: -100,
+          cerrado_por: { nombre: 'Laura Gómez' },
+        }],
+      },
+    } as never)
+
+    await expect(listCashClosures('local-1')).resolves.toMatchObject([{
+      id: '7',
+      localId: 'local-1',
+      localName: 'Local Centro',
+      expectedAmount: 85000,
+      countedAmount: 84900,
+      difference: -100,
+      closedBy: 'Laura Gómez',
+    }])
+    expect(http.get).toHaveBeenCalledWith('/caja/cierres', {
+      params: { local: 'local-1' },
+      mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('registers a counted total and calculates the difference', async () => {
+    vi.mocked(http.post).mockResolvedValue({ data: { id_cierre: 9 } } as never)
+
+    await expect(registerCashClosure({
+      localId: 'local-1',
+      countedAmount: 99900,
+    }, 100000, {
+      localName: 'Local Centro',
+      closedBy: 'Laura Gómez',
+    })).resolves.toMatchObject({
+      id: '9',
+      localId: 'local-1',
+      expectedAmount: 100000,
+      countedAmount: 99900,
+      difference: -100,
+      closedBy: 'Laura Gómez',
+    })
+    expect(http.post).toHaveBeenCalledWith('/caja/cierres', {
+      id_local: 'local-1',
+      monto_contado: 99900,
+    }, { mycellSkipGlobalErrorToast: true })
+  })
+
+  it('maps an existing daily close to a specific conflict error', async () => {
+    vi.mocked(http.post).mockRejectedValue(apiError(409, { message: 'Conflict' }) as never)
+
+    await expect(registerCashClosure({
+      localId: 'local-1',
+      countedAmount: 100000,
+    }, 100000, {
+      localName: 'Local Centro',
+      closedBy: 'Laura Gómez',
+    })).rejects.toMatchObject({
+      status: 409,
+      message: 'Ya existe un cierre para hoy.',
+    })
+  })
+
+  it('maps counted amount validation errors to the close input', async () => {
+    vi.mocked(http.post).mockRejectedValue(apiError(400, {
+      errors: [{ loc: ['body', 'monto_contado'], msg: 'Ingresa un monto válido.' }],
+    }) as never)
+
+    await expect(registerCashClosure({
+      localId: 'local-1',
+      countedAmount: 100000,
+    }, 100000, {
+      localName: 'Local Centro',
+      closedBy: 'Laura Gómez',
+    })).rejects.toMatchObject({
+      status: 400,
+      fieldErrors: { countedAmount: 'Ingresa un monto válido.' },
+    })
   })
 
   it('registers a withdrawal with the selected local, amount, and payment method', async () => {

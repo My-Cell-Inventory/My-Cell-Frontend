@@ -7,7 +7,9 @@ import { findDemoAccountByDocument } from '../../identity/demo/demoCredentials'
 import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
 import { listPaymentMethods, VentasServiceError } from '../../ventas/api/ventasService'
 import type { PaymentMethodRecord } from '../../ventas/types'
+import { CashCloseHistory, CashClosePanel } from '../components/CashCloseSection'
 import { useCashDashboard } from '../hooks/useCashDashboard'
+import { useCashClose } from '../hooks/useCashClose'
 import { useWithdrawal } from '../hooks/useWithdrawal'
 import { WithdrawalModal } from '../components/WithdrawalModal'
 import type { CashMovement, WithdrawalMetadata, WithdrawalRequest } from '../types'
@@ -120,6 +122,12 @@ export function WithdrawalScreen() {
   const selectedLocal = cashLocals.find((local) => local.id === selectedLocalId)
   const localName = isOwner ? selectedLocal?.name ?? '' : assignedLocalName
   const cash = useCashDashboard(selectedLocalId, localName)
+  const cashClose = useCashClose(
+    selectedLocalId,
+    localName || assignedLocalName,
+    user?.name ?? 'Usuario',
+    cash.dashboard.cashSales + cash.dashboard.transfers - cash.dashboard.expenses,
+  )
   const withdrawal = useWithdrawal()
 
   const loadPaymentMethods = useCallback(async () => {
@@ -241,50 +249,55 @@ export function WithdrawalScreen() {
         </div>
       </header>
 
-      {cash.error ? (
-        <div className="cash-load-error" role="alert">
-          <EmptyState message={cash.error} />
-          <button className="button-secondary" type="button" onClick={cash.reload}>Reintentar</button>
+      {!cash.error && (
+        <div className="cash-summary-grid" aria-label="Resumen de caja">
+          <article className="cash-summary-card">
+            <span>Ventas en efectivo</span>
+            <strong>{formatCurrency(cash.dashboard.cashSales)}</strong>
+            <small>Dinero recibido en efectivo hoy</small>
+          </article>
+          <article className="cash-summary-card">
+            <span>Ventas por transferencia</span>
+            <strong>{formatCurrency(cash.dashboard.transfers)}</strong>
+            <small>No incrementan el efectivo físico</small>
+          </article>
+          <article className="cash-summary-card">
+            <span>Egresos de hoy</span>
+            <strong className="is-expense">{formatCurrency(cash.dashboard.expenses)}</strong>
+            <small>Incluye los retiros registrados</small>
+          </article>
+          <article className="cash-summary-card cash-summary-card-emphasis">
+            <span>Efectivo esperado en caja</span>
+            <strong>{formatCurrency(cash.dashboard.expectedCash)}</strong>
+            <small>Efectivo recibido menos retiros en efectivo</small>
+          </article>
         </div>
-      ) : (
-        <>
-          <div className="cash-summary-grid" aria-label="Resumen de caja">
-            <article className="cash-summary-card">
-              <span>Ventas en efectivo</span>
-              <strong>{formatCurrency(cash.dashboard.cashSales)}</strong>
-              <small>Dinero recibido en efectivo hoy</small>
-            </article>
-            <article className="cash-summary-card">
-              <span>Ventas por transferencia</span>
-              <strong>{formatCurrency(cash.dashboard.transfers)}</strong>
-              <small>No incrementan el efectivo físico</small>
-            </article>
-            <article className="cash-summary-card">
-              <span>Egresos de hoy</span>
-              <strong className="is-expense">{formatCurrency(cash.dashboard.expenses)}</strong>
-              <small>Incluye los retiros registrados</small>
-            </article>
-            <article className="cash-summary-card cash-summary-card-emphasis">
-              <span>Efectivo esperado en caja</span>
-              <strong>{formatCurrency(cash.dashboard.expectedCash)}</strong>
-              <small>Efectivo recibido menos retiros en efectivo</small>
-            </article>
-          </div>
+      )}
 
-          <section className="cash-movements-panel" aria-labelledby="cash-movements-title">
-            <header>
-              <div>
-                <h2 id="cash-movements-title">Movimientos de hoy</h2>
-                <p>Ingresos y egresos registrados en este local.</p>
+      <div className="cash-content-grid">
+        <section className="cash-movements-panel" aria-labelledby="cash-movements-title">
+          <header>
+            <div>
+              <h2 id="cash-movements-title">Movimientos de hoy</h2>
+              <p>Ingresos y egresos registrados en este local.</p>
+            </div>
+            {cash.isLoading && <span className="cash-refresh-indicator" role="status">Actualizando…</span>}
+          </header>
+          {cash.error
+            ? (
+              <div className="cash-load-error" role="alert">
+                <EmptyState message={cash.error} />
+                <button className="button-secondary" type="button" onClick={cash.reload}>Reintentar</button>
               </div>
-              {cash.isLoading && <span className="cash-refresh-indicator" role="status">Actualizando…</span>}
-            </header>
-            {cash.dashboard.movements.length
+            )
+            : cash.dashboard.movements.length
               ? <MovementList movements={cash.dashboard.movements} />
               : <EmptyState message="Sin movimientos registrados hoy" />}
-          </section>
-        </>
-      )}
+        </section>
+        <CashClosePanel close={cashClose} isLoadingDashboard={cash.isLoading} />
+      </div>
+
+      {isOwner && <CashCloseHistory close={cashClose} />}
 
       {isWithdrawalOpen && (
         <WithdrawalModal

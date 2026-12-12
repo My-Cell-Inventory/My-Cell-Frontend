@@ -395,6 +395,307 @@ input:focus-visible {
   animation: cash-skeleton-shimmer 1.4s ease-in-out infinite;
 }
 
+.cash-content-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.cash-content-grid > .cash-movements-panel {
+  min-width: 0;
+}
+
+.cash-close-panel,
+.cash-close-history {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 15px;
+  background: var(--color-surface);
+  box-shadow: 0 8px 26px rgb(22 36 66 / 5%);
+}
+
+.cash-close-panel {
+  padding: 18px;
+}
+
+.cash-close-panel h2,
+.cash-close-history > header h2 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 16px;
+}
+
+.cash-close-description {
+  margin: 5px 0 16px;
+  color: var(--color-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.cash-close-form {
+  display: grid;
+  gap: 13px;
+}
+
+.cash-close-expected {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--color-page);
+  color: var(--color-text);
+  font-size: 11px;
+}
+
+.cash-close-expected strong {
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.cash-close-form-note {
+  margin: -5px 0 0;
+  color: var(--color-muted);
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+.cash-close-count-field {
+  display: grid;
+  gap: 6px;
+  color: var(--color-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.cash-close-count-field input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: 14px;
+}
+
+.cash-close-count-field input[aria-invalid='true'] {
+  border-color: var(--color-error);
+}
+
+.cash-close-difference-row {
+  display: flex;
+  min-height: 24px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--color-text);
+  font-size: 11px;
+}
+
+.cash-close-difference {
+  font-weight: 800;
+}
+
+.cash-close-difference.balanced {
+  color: var(--color-success);
+}
+
+.cash-close-difference.shortage {
+  color: var(--color-error);
+}
+
+.cash-close-difference.surplus {
+  color: var(--color-warning);
+}
+
+.cash-close-error,
+.cash-close-load-error p {
+  margin: 0;
+  color: var(--color-error);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.cash-close-submit {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+}
+
+.cash-close-submit > span[aria-hidden='true'] {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 7px;
+  border: 2px solid rgb(255 255 255 / 40%);
+  border-top-color: #fff;
+  border-radius: 50%;
+  vertical-align: -2px;
+  animation: cash-close-spin .7s linear infinite;
+}
+
+@keyframes cash-close-spin {
+  to { transform: rotate(360deg); }
+}
+
+.cash-close-wait,
+.cash-close-loading,
+.cash-close-history-loading {
+  color: var(--color-muted);
+  font-size: 10px;
+}
+
+.cash-close-load-error,
+.cash-close-history-error {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+
+.cash-close-result {
+  padding: 15px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+
+.cash-close-result.is-balanced {
+  border-color: rgb(8 123 84 / 25%);
+  background: rgb(8 123 84 / 6%);
+}
+
+.cash-close-result.has-difference {
+  border-color: rgb(201 52 77 / 25%);
+  background: var(--color-error-bg);
+}
+
+.cash-close-result h3 {
+  margin: 0 0 12px;
+  color: var(--color-text);
+  font-size: 14px;
+}
+
+.cash-close-result dl,
+.cash-closure-card dl {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+}
+
+.cash-close-result dl > div,
+.cash-closure-card dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--color-text);
+  font-size: 11px;
+}
+
+.cash-close-result dt,
+.cash-closure-card dt {
+  color: var(--color-muted);
+}
+
+.cash-close-result dd,
+.cash-closure-card dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+}
+
+.cash-close-result > p {
+  margin: 12px 0 0;
+  color: var(--color-muted);
+  font-size: 10px;
+}
+
+.cash-close-history > header {
+  padding: 17px 20px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.cash-close-history-table-wrap {
+  overflow-x: auto;
+}
+
+.cash-close-history-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.cash-close-history-table th,
+.cash-close-history-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.cash-close-history-table thead th {
+  color: var(--color-muted);
+  background: var(--color-page);
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.cash-close-history-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.cash-close-history-table td.has-difference,
+.cash-closure-card dd.has-difference {
+  color: var(--color-error);
+  font-weight: 800;
+}
+
+.cash-close-badge {
+  display: inline-flex;
+  min-height: 23px;
+  align-items: center;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.cash-close-badge.balanced {
+  color: var(--color-success);
+  background: rgb(8 123 84 / 10%);
+}
+
+.cash-close-badge.difference {
+  color: var(--color-error);
+  background: var(--color-error-bg);
+}
+
+.cash-close-badge.shortage {
+  color: var(--color-error);
+  background: var(--color-error-bg);
+}
+
+.cash-close-badge.surplus {
+  color: var(--color-warning);
+  background: var(--color-warning-bg);
+}
+
+.cash-closure-cards {
+  display: none;
+}
+
+.cash-close-history-loading,
+.cash-close-history-error {
+  padding: 18px;
+}
+
 @keyframes cash-skeleton-shimmer {
   to { background-position: -200% 0; }
 }
@@ -403,6 +704,10 @@ input:focus-visible {
   .cash-summary-grid,
   .cash-skeleton {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cash-content-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -489,6 +794,54 @@ input:focus-visible {
     color: var(--color-success);
     font-size: 13px;
     font-weight: 800;
+  }
+
+  .cash-close-panel {
+    padding: 15px;
+  }
+
+  .cash-close-history > header {
+    padding: 14px;
+  }
+
+  .cash-close-history-table-wrap {
+    display: none;
+  }
+
+  .cash-closure-cards {
+    display: grid;
+    max-height: 55vh;
+    gap: 9px;
+    overflow-y: auto;
+    padding: 12px;
+  }
+
+  .cash-closure-card {
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 11px;
+    background: var(--color-surface);
+  }
+
+  .cash-closure-card > header,
+  .cash-closure-card > footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 9px;
+  }
+
+  .cash-closure-card > header strong {
+    color: var(--color-text);
+    font-size: 11px;
+  }
+
+  .cash-closure-card-local,
+  .cash-closure-card > footer {
+    color: var(--color-muted);
+    font-size: 10px;
   }
 
   .users-dialog-backdrop.cash-withdrawal-backdrop {

@@ -4,6 +4,10 @@ import { listDailySales } from '../../ventas/api/ventasService'
 import { http } from '../../../shared/services/http'
 import type {
   CashDashboard,
+  CashCloseField,
+  CashCloseMetadata,
+  CashCloseRequest,
+  CashClosure,
   CashMovement,
   WithdrawalField,
   WithdrawalMetadata,
@@ -11,6 +15,8 @@ import type {
 } from '../types'
 
 const demoWithdrawalsKey = 'mycell_demo_withdrawals'
+const demoCashClosuresKey = 'mycell_demo_cash_closures'
+type CajaField = WithdrawalField | CashCloseField
 
 type ApiRecord = Record<string, unknown>
 
@@ -20,12 +26,12 @@ interface DemoWithdrawal extends CashMovement {
 
 export class CajaServiceError extends Error {
   readonly status: number
-  readonly fieldErrors: Partial<Record<WithdrawalField, string>>
+  readonly fieldErrors: Partial<Record<CajaField, string>>
 
   constructor(
     message: string,
     status: number,
-    fieldErrors: Partial<Record<WithdrawalField, string>> = {},
+    fieldErrors: Partial<Record<CajaField, string>> = {},
   ) {
     super(message)
     this.name = 'CajaServiceError'
@@ -61,7 +67,7 @@ function numeric(value: unknown): number | undefined {
   return undefined
 }
 
-function todayInBogota() {
+export function todayInBogota() {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Bogota',
     year: 'numeric',
@@ -265,9 +271,12 @@ export async function listCashDashboard(
   }
 }
 
-function mapApiField(field: string): WithdrawalField | undefined {
+function mapApiField(field: string): CajaField | undefined {
   const normalized = field.toLocaleLowerCase()
   if (['id_local', 'local', 'local_id'].includes(normalized)) return 'localId'
+  if (['monto_contado', 'counted_amount', 'countedamount'].includes(normalized)) {
+    return 'countedAmount'
+  }
   if (['monto', 'amount'].includes(normalized)) return 'amount'
   if (['id_medio_pago', 'medio_pago', 'payment_method_id'].includes(normalized)) {
     return 'paymentMethodId'
@@ -276,10 +285,10 @@ function mapApiField(field: string): WithdrawalField | undefined {
   return undefined
 }
 
-function getFieldErrors(data: unknown): Partial<Record<WithdrawalField, string>> {
+function getFieldErrors(data: unknown): Partial<Record<CajaField, string>> {
   if (!isRecord(data)) return {}
   const errors = firstValue(data, 'errors', 'detail')
-  const fields: Partial<Record<WithdrawalField, string>> = {}
+  const fields: Partial<Record<CajaField, string>> = {}
   if (Array.isArray(errors)) {
     errors.forEach((value) => {
       if (!isRecord(value)) return
@@ -338,6 +347,203 @@ export function validateCashWithdrawalAvailability(
       400,
       { amount: 'El monto supera el efectivo disponible en caja.' },
     )
+  }
+}
+
+function mapApiClosure(value: unknown, index: number, defaultLocalId: string): CashClosure {
+  if (!isRecord(value)) {
+    throw new CajaServiceError('Un cierre de caja tiene un formato no válido.', 500)
+  }
+  const expectedAmount = numeric(firstValue(
+    value,
+    'monto_esperado',
+    'expectedAmount',
+    'esperado',
+    'expected',
+  ))
+  const countedAmount = numeric(firstValue(
+    value,
+    'monto_contado',
+    'countedAmount',
+    'contado',
+    'counted',
+  ))
+  const difference = numeric(firstValue(value, 'diferencia', 'difference'))
+  const rawDate = text(firstValue(value, 'fecha_cierre', 'fecha', 'closureDate'))
+    ?? text(firstValue(value, 'created_at', 'closedAt'))
+    ?? ''
+  const closureDate = dateOnly(rawDate)
+  if (expectedAmount === undefined || countedAmount === undefined || !closureDate) {
+    throw new CajaServiceError('Un cierre de caja está incompleto.', 500)
+  }
+  const local = firstValue(value, 'local', 'store')
+  const localId = text(firstValue(value, 'id_local', 'localId'))
+    ?? (isRecord(local) ? text(firstValue(local, 'id', 'id_local')) : undefined)
+    ?? defaultLocalId
+  const localName = text(isRecord(local) ? firstValue(local, 'nombre', 'name') : local)
+    ?? text(firstValue(value, 'local_nombre', 'localName'))
+    ?? localId
+  const closedAt = text(firstValue(value, 'created_at', 'closedAt', 'fecha_hora'))
+    ?? rawDate
+
+  return {
+    id: text(firstValue(value, 'id_cierre', 'id', 'closureId')) ?? `closure-${closureDate}-${index}`,
+    localId,
+    localName,
+    closureDate,
+    closedAt,
+    expectedAmount,
+    countedAmount,
+    difference: difference ?? countedAmount - expectedAmount,
+    closedBy: text(firstValue(value, 'cerrado_por', 'usuario', 'closedBy', 'responsable'))
+      ?? '—',
+  }
+}
+
+function readDemoCashClosures(): CashClosure[] {
+  try {
+    const raw = localStorage.getItem(demoCashClosuresKey)
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) {
+      throw new CajaServiceError('El historial de cierres guardado tiene un formato no válido.', 500)
+    }
+    return parsed.map((entry, index) => mapApiClosure(entry, index, ''))
+  } catch (error) {
+    if (error instanceof CajaServiceError) throw error
+    throw new CajaServiceError('No fue posible leer el historial de cierres.', 500)
+  }
+}
+
+export async function listCashClosures(localId: string): Promise<CashClosure[]> {
+  if (!localId) throw new CajaServiceError('Selecciona el local para consultar sus cierres.', 400)
+  if (isDemoAuthEnabled) {
+    return readDemoCashClosures()
+      .filter((closure) => closure.localId === localId)
+      .sort((left, right) => right.closureDate.localeCompare(left.closureDate))
+  }
+
+  try {
+    const { data } = await http.get<unknown>('/caja/cierres', {
+      params: { local: localId },
+      mycellSkipGlobalErrorToast: true,
+    })
+    const closures = Array.isArray(data)
+      ? data
+      : isRecord(data) && Array.isArray(data.cierres)
+        ? data.cierres
+        : undefined
+    if (!closures) {
+      throw new CajaServiceError('La respuesta del historial de cierres no tiene un formato válido.', 500)
+    }
+    return closures
+      .map((closure, index) => mapApiClosure(closure, index, localId))
+      .filter((closure) => closure.localId === localId)
+      .sort((left, right) => right.closureDate.localeCompare(left.closureDate))
+  } catch (error) {
+    if (error instanceof CajaServiceError) throw error
+    throw getApiError(error, 'No fue posible cargar el historial de cierres.')
+  }
+}
+
+export async function getCashExpectedForClose(localId: string): Promise<number> {
+  if (!localId) throw new CajaServiceError('Selecciona el local para consultar el cierre.', 400)
+  try {
+    const { data } = await http.get<unknown>('/caja/esperado', {
+      params: { local: localId },
+      mycellSkipGlobalErrorToast: true,
+    })
+    const expected = typeof data === 'number'
+      ? data
+      : isRecord(data)
+        ? numeric(firstValue(data, 'monto_esperado', 'total_esperado', 'expectedAmount', 'esperado'))
+        : undefined
+    if (expected === undefined) {
+      throw new CajaServiceError('La respuesta del total esperado no tiene un formato válido.', 500)
+    }
+    return expected
+  } catch (error) {
+    if (error instanceof CajaServiceError) throw error
+    throw getApiError(error, 'No fue posible calcular el total esperado de caja.')
+  }
+}
+
+function getCashCloseApiError(error: unknown) {
+  if (!axios.isAxiosError(error)) {
+    return new CajaServiceError('No fue posible registrar el cierre. Intenta de nuevo.', 500)
+  }
+  const status = error.response?.status ?? 0
+  const response = isRecord(error.response?.data) ? error.response?.data : {}
+  if (status === 409) {
+    return new CajaServiceError('Ya existe un cierre para hoy.', status)
+  }
+  const message = text(firstValue(response, 'message', 'detail'))
+  return new CajaServiceError(
+    status === 400 && message ? message : 'No fue posible registrar el cierre. Intenta de nuevo.',
+    status || 500,
+    status === 400 ? getFieldErrors(response) : {},
+  )
+}
+
+export async function registerCashClosure(
+  request: CashCloseRequest,
+  expectedAmount: number,
+  metadata: CashCloseMetadata,
+): Promise<CashClosure> {
+  const fieldErrors: Partial<Record<CajaField, string>> = {}
+  if (!request.localId) fieldErrors.localId = 'Selecciona el local para cerrar caja.'
+  if (!Number.isFinite(request.countedAmount) || request.countedAmount < 0) {
+    fieldErrors.countedAmount = 'Ingresa un monto contado igual o mayor a $0.'
+  }
+  if (!Number.isFinite(expectedAmount)) {
+    throw new CajaServiceError('El total esperado no es válido.', 500)
+  }
+  if (Object.keys(fieldErrors).length) {
+    throw new CajaServiceError('Revisa el monto contado.', 400, fieldErrors)
+  }
+
+  const closureDate = todayInBogota()
+  const closedAt = new Date().toISOString()
+  const closure: CashClosure = {
+    id: `closure-${Date.now()}`,
+    localId: request.localId,
+    localName: metadata.localName,
+    closureDate,
+    closedAt,
+    expectedAmount,
+    countedAmount: request.countedAmount,
+    difference: request.countedAmount - expectedAmount,
+    closedBy: metadata.closedBy,
+  }
+
+  if (isDemoAuthEnabled) {
+    try {
+      const closures = readDemoCashClosures()
+      if (closures.some((item) => item.localId === request.localId && item.closureDate === closureDate)) {
+        throw new CajaServiceError('Ya existe un cierre para hoy.', 409)
+      }
+      localStorage.setItem(demoCashClosuresKey, JSON.stringify([closure, ...closures]))
+      return closure
+    } catch (error) {
+      if (error instanceof CajaServiceError) throw error
+      throw new CajaServiceError('No fue posible guardar el cierre. Intenta de nuevo.', 500)
+    }
+  }
+
+  try {
+    const { data } = await http.post<unknown>(
+      '/caja/cierres',
+      {
+        id_local: request.localId,
+        monto_contado: request.countedAmount,
+      },
+      { mycellSkipGlobalErrorToast: true },
+    )
+    const serverId = isRecord(data) ? text(firstValue(data, 'id_cierre', 'id')) : undefined
+    return serverId ? { ...closure, id: serverId } : closure
+  } catch (error) {
+    if (error instanceof CajaServiceError) throw error
+    throw getCashCloseApiError(error)
   }
 }
 
