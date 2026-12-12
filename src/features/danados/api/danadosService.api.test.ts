@@ -53,7 +53,11 @@ describe('damaged product API', () => {
       }],
     } as never)
 
-    await expect(listDamagedRecords('local-1')).resolves.toEqual([{
+    await expect(listDamagedRecords(
+      'local-1',
+      '2026-12-01',
+      '2026-12-12',
+    )).resolves.toEqual([{
       id: '19',
       localId: '1',
       productId: '2',
@@ -65,7 +69,11 @@ describe('damaged product API', () => {
       observation: 'Se quebró al instalarlo',
     }])
     expect(http.get).toHaveBeenCalledWith('/danados', {
-      params: { local: 'local-1' },
+      params: {
+        local: 'local-1',
+        desde: '2026-12-01',
+        hasta: '2026-12-12',
+      },
       mycellSkipGlobalErrorToast: true,
     })
   })

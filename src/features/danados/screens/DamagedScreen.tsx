@@ -10,9 +10,9 @@ import type { SellerRecord } from '../../locales/types'
 import { listProducts, ProductosServiceError } from '../../productos/api/productosService'
 import type { ProductRecord } from '../../productos/types'
 import {
-  listDamagedRecords,
   registerDamagedProduct,
 } from '../api/danadosService'
+import { useDamagedList } from '../hooks/useDamagedList'
 import { DanadosServiceError } from '../types'
 import type { DamagedField, DamagedRecord } from '../types'
 
@@ -27,6 +27,11 @@ function todayInBogota() {
     parts.find((value) => value.type === type)?.value ?? ''
   )
   return `${part('year')}-${part('month')}-${part('day')}`
+}
+
+function dateDaysBefore(value: string, days: number) {
+  const [year, month, day] = value.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, day - days)).toISOString().slice(0, 10)
 }
 
 function formatDate(value: string) {
@@ -47,7 +52,6 @@ function getLocalStock(product: ProductRecord, localId: string) {
 
 const noProducts: ProductRecord[] = []
 const noSellers: SellerRecord[] = []
-const noRecords: DamagedRecord[] = []
 
 export function DamagedScreen() {
   const { user } = useAuth()
@@ -73,6 +77,14 @@ export function DamagedScreen() {
     ? selectedSharedLocal?.id ?? selectedOwnerLocal?.id ?? locals[0]?.id ?? ''
     : assignedLocalId
   const [reloadVersion, setReloadVersion] = useState(0)
+  const today = todayInBogota()
+  const [damagedFrom, setDamagedFrom] = useState(() => dateDaysBefore(todayInBogota(), 30))
+  const [damagedTo, setDamagedTo] = useState(today)
+  const [appliedDamagedRange, setAppliedDamagedRange] = useState({
+    from: dateDaysBefore(todayInBogota(), 30),
+    to: todayInBogota(),
+  })
+  const [damagedRangeError, setDamagedRangeError] = useState('')
   const requestKey = `${localId}:${reloadVersion}`
   const [loadResult, setLoadResult] = useState<{
     key: string
@@ -89,6 +101,11 @@ export function DamagedScreen() {
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<DamagedField, string>>>({})
   const [submitError, setSubmitError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const damagedList = useDamagedList(
+    localId,
+    appliedDamagedRange.from,
+    appliedDamagedRange.to,
+  )
 
   useEffect(() => {
     if (!localId) return
@@ -96,9 +113,8 @@ export function DamagedScreen() {
     Promise.all([
       listProducts(localId),
       listSellers(localId),
-      listDamagedRecords(localId),
     ])
-      .then(([loadedProducts, loadedSellers, loadedRecords]) => {
+      .then(([loadedProducts, loadedSellers]) => {
         if (!active) return
         setLoadResult({
           key: requestKey,
@@ -106,7 +122,7 @@ export function DamagedScreen() {
           sellers: loadedSellers.filter((seller) => (
             seller.status === 'active' && seller.localId === localId
           )),
-          records: loadedRecords,
+          records: [],
           error: '',
         })
       })
@@ -128,11 +144,13 @@ export function DamagedScreen() {
   }, [localId, requestKey])
 
   const isCurrentResult = loadResult.key === requestKey
-  const isLoading = Boolean(localId) && !isCurrentResult
-  const loadError = isCurrentResult ? loadResult.error : ''
+  const isLoading = Boolean(localId) && (!isCurrentResult || damagedList.isLoading)
+  const loadError = isCurrentResult
+    ? (loadResult.error || damagedList.error)
+    : damagedList.error
   const products = isCurrentResult ? loadResult.products : noProducts
   const sellers = isCurrentResult ? loadResult.sellers : noSellers
-  const records = isCurrentResult ? loadResult.records : noRecords
+  const records = damagedList.records
   const localName = isOwner
     ? locals.find((local) => local.id === localId)?.name ?? ''
     : assignedLocalName
@@ -403,6 +421,29 @@ export function DamagedScreen() {
           <header className="damaged-panel-heading">
             <h2>Dañados del periodo</h2>
             <p>{isOwner ? localName : `Tu local · ${localName}`} · sin costos</p>
+            <form
+              className="damaged-history-filters"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (!damagedFrom || !damagedTo || damagedFrom > damagedTo) {
+                  setDamagedRangeError('Selecciona un rango de fechas válido.')
+                  return
+                }
+                setDamagedRangeError('')
+                setAppliedDamagedRange({ from: damagedFrom, to: damagedTo })
+              }}
+            >
+              <label>
+                Desde
+                <input type="date" value={damagedFrom} max={damagedTo || undefined} onChange={(event) => setDamagedFrom(event.target.value)} />
+              </label>
+              <label>
+                Hasta
+                <input type="date" value={damagedTo} min={damagedFrom || undefined} max={today} onChange={(event) => setDamagedTo(event.target.value)} />
+              </label>
+              <button className="button-primary" type="submit">Consultar</button>
+            </form>
+            {damagedRangeError && <p className="form-error" role="alert">{damagedRangeError}</p>}
           </header>
           {isLoading ? (
             <div className="damaged-skeleton" role="status" aria-label="Cargando informe de daños">
@@ -411,7 +452,7 @@ export function DamagedScreen() {
           ) : loadError ? (
             <div className="damaged-error" role="alert">
               <EmptyState message={loadError} />
-              <button className="button-secondary" type="button" onClick={() => setReloadVersion((version) => version + 1)}>
+              <button className="button-secondary" type="button" onClick={damagedList.reload}>
                 Reintentar
               </button>
             </div>

@@ -15,11 +15,11 @@ import { AfterSalesOperationModal } from '../components/AfterSalesOperationModal
 import {
   getAfterSalesClaimCounts,
   isAfterSalesDemoEnabled,
-  listAfterSalesRecords,
   registerAfterSalesOperation,
 } from '../api/postventaService'
 import { AfterSalesServiceError } from '../types'
 import type { AfterSalesOperationType, AfterSalesRecord } from '../types'
+import { usePostventaList } from '../hooks/usePostventaList'
 
 function formatCurrency(value: number) {
   return new Intl.NumberFormat('es-CO', {
@@ -61,6 +61,24 @@ function formatDate(value: string) {
     timeZone: 'America/Bogota',
     dateStyle: 'short',
   }).format(date)
+}
+
+function todayInBogota() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Bogota',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date())
+  const part = (type: Intl.DateTimeFormatPartTypes) => (
+    parts.find((entry) => entry.type === type)?.value ?? ''
+  )
+  return `${part('year')}-${part('month')}-${part('day')}`
+}
+
+function dateDaysBefore(value: string, days: number) {
+  const [year, month, day] = value.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, day - days)).toISOString().slice(0, 10)
 }
 
 function warrantyExpiration(line: SaleRecordLine, soldAt: string) {
@@ -278,12 +296,14 @@ export function SaleSearchScreen() {
   const [searchResultLocalKey, setSearchResultLocalKey] = useState('')
   const [isSearching, setIsSearching] = useState(false)
   const [claimedCounts, setClaimedCounts] = useState<Map<number, number>>(new Map())
-  const [historyReloadVersion, setHistoryReloadVersion] = useState(0)
-  const [historyResult, setHistoryResult] = useState<{
-    key: string
-    records: AfterSalesRecord[]
-    error: string
-  }>({ key: '', records: [], error: '' })
+  const today = todayInBogota()
+  const [historyFrom, setHistoryFrom] = useState(() => dateDaysBefore(todayInBogota(), 30))
+  const [historyTo, setHistoryTo] = useState(today)
+  const [historyRangeError, setHistoryRangeError] = useState('')
+  const [appliedHistoryRange, setAppliedHistoryRange] = useState({
+    from: dateDaysBefore(todayInBogota(), 30),
+    to: todayInBogota(),
+  })
   const [operation, setOperation] = useState<{
     type: AfterSalesOperationType
     lineIndex: number
@@ -301,26 +321,11 @@ export function SaleSearchScreen() {
   >({})
   const [notificationError, setNotificationError] = useState('')
 
-  useEffect(() => {
-    let active = true
-    const requestKey = `${localKey}:${historyReloadVersion}`
-    listAfterSalesRecords(localIds)
-      .then((loadedRecords) => {
-        if (active) setHistoryResult({ key: requestKey, records: loadedRecords, error: '' })
-      })
-      .catch((error: unknown) => {
-        if (active) {
-          setHistoryResult({
-            key: requestKey,
-            records: [],
-            error: error instanceof AfterSalesServiceError
-              ? error.message
-              : 'No fue posible cargar el historial de postventa.',
-          })
-        }
-      })
-    return () => { active = false }
-  }, [historyReloadVersion, localIds, localKey])
+  const postventaList = usePostventaList(
+    localIds,
+    appliedHistoryRange.from,
+    appliedHistoryRange.to,
+  )
 
   useEffect(() => {
     let active = true
@@ -352,10 +357,9 @@ export function SaleSearchScreen() {
   const products = productResult.key === productRequestKey ? productResult.products : []
   const productsError = productResult.key === productRequestKey ? productResult.error : ''
   const isLoadingProducts = Boolean(productRequestKey && productResult.key !== productRequestKey)
-  const historyRequestKey = `${localKey}:${historyReloadVersion}`
-  const isLoadingHistory = historyResult.key !== historyRequestKey
-  const historyError = historyResult.key === historyRequestKey ? historyResult.error : ''
-  const records = historyResult.key === historyRequestKey ? historyResult.records : []
+  const isLoadingHistory = postventaList.isLoading
+  const historyError = postventaList.error
+  const records = postventaList.records
   const visibleSale = saleResultLocalKey === localKey ? sale : null
   const visibleSearchError = searchResultLocalKey === localKey ? searchError : ''
 
@@ -482,7 +486,7 @@ export function SaleSearchScreen() {
         ),
       ])))
       setProductReloadVersion((version) => version + 1)
-      setHistoryReloadVersion((version) => version + 1)
+      postventaList.reload()
     } catch (error) {
       const message = error instanceof AfterSalesServiceError
         ? error.message
@@ -634,7 +638,32 @@ export function SaleSearchScreen() {
       </div>
 
       <section className="sales-activity-panel after-sales-history-panel">
-        <header><h2>{isOwner ? 'Cambios y garantías registrados' : `Registrados en ${assignedLocalName}`}</h2></header>
+        <header>
+          <h2>{isOwner ? 'Cambios y garantías registrados' : `Registrados en ${assignedLocalName}`}</h2>
+          <form
+            className="postventa-history-filters"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!historyFrom || !historyTo || historyFrom > historyTo) {
+                setHistoryRangeError('Selecciona un rango de fechas válido.')
+                return
+              }
+              setHistoryRangeError('')
+              setAppliedHistoryRange({ from: historyFrom, to: historyTo })
+            }}
+          >
+            <label>
+              Desde
+              <input type="date" value={historyFrom} max={historyTo || undefined} onChange={(event) => setHistoryFrom(event.target.value)} />
+            </label>
+            <label>
+              Hasta
+              <input type="date" value={historyTo} min={historyFrom || undefined} max={today} onChange={(event) => setHistoryTo(event.target.value)} />
+            </label>
+            <button className="button-primary" type="submit">Consultar</button>
+          </form>
+          {historyRangeError && <p className="form-error" role="alert">{historyRangeError}</p>}
+        </header>
         {notificationError && <p className="sales-activity-error" role="status">{notificationError}</p>}
         {isLoadingHistory ? (
           <div className="sales-activity-skeleton" role="status" aria-label="Cargando historial"><span /><span /></div>
@@ -642,7 +671,7 @@ export function SaleSearchScreen() {
           <div className="sales-activity-error" role="alert">
             <EmptyState message={historyError} />
             {historyError.includes('disponible') ? null : (
-              <button className="button-secondary" type="button" onClick={() => setHistoryReloadVersion((version) => version + 1)}>
+              <button className="button-secondary" type="button" onClick={postventaList.reload}>
                 Reintentar
               </button>
             )}
