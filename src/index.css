@@ -9469,3 +9469,250 @@ input:focus-visible {
     padding: 0;
   }
 }
+
+.damaged-layout {
+  display: grid;
+  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+  align-items: stretch;
+  gap: 18px;
+}
+
+.damaged-form-panel,
+.damaged-report-panel {
+  min-height: 430px;
+}
+
+.damaged-form-panel > .damaged-field {
+  margin: 16px 16px 0;
+}
+
+.damaged-form .damaged-error {
+  display: block;
+  padding: 0;
+}
+
+.damaged-panel-heading {
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.damaged-panel-heading h2 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.damaged-panel-heading p {
+  margin: 4px 0 0;
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.damaged-local-banner {
+  margin: 16px 16px 0;
+  padding: 11px 12px;
+  border-radius: 8px;
+  color: var(--color-blue);
+  background: var(--color-page);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.damaged-field {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  color: var(--color-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.damaged-field select,
+.damaged-field input,
+.damaged-field textarea {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  font: inherit;
+}
+
+.damaged-field textarea {
+  min-height: 76px;
+  resize: vertical;
+}
+
+.damaged-field select:focus,
+.damaged-field input:focus,
+.damaged-field textarea:focus {
+  outline: 2px solid color-mix(in srgb, var(--color-blue) 25%, transparent);
+  border-color: var(--color-blue);
+}
+
+.damaged-field [aria-invalid="true"] {
+  border-color: var(--color-error);
+}
+
+.damaged-field > small {
+  color: var(--color-muted);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.damaged-field .form-error,
+.damaged-error {
+  color: var(--color-error);
+}
+
+.damaged-required {
+  color: var(--color-error);
+}
+
+.damaged-form {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+}
+
+.damaged-field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.damaged-submit {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.damaged-empty-note,
+.damaged-error {
+  margin: 0;
+  font-size: 12px;
+}
+
+.damaged-report-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.damaged-table-wrap {
+  width: 100%;
+  overflow: auto;
+}
+
+.damaged-table {
+  width: 100%;
+  min-width: 620px;
+  border-collapse: collapse;
+  color: var(--color-text);
+  text-align: left;
+  font-size: 11px;
+}
+
+.damaged-table th,
+.damaged-table td {
+  padding: 13px 12px;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: middle;
+}
+
+.damaged-table thead th {
+  color: var(--color-muted);
+  background: var(--color-page);
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.damaged-empty,
+.damaged-error {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 20px;
+}
+
+.damaged-skeleton {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.damaged-skeleton span {
+  display: block;
+  height: 34px;
+  border-radius: 7px;
+  background: linear-gradient(90deg, var(--color-page), var(--color-border), var(--color-page));
+  background-size: 200% 100%;
+  animation: damaged-loading 1.4s ease infinite;
+}
+
+.damaged-record-cards {
+  display: none;
+}
+
+.damaged-record-card {
+  display: grid;
+  gap: 7px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 12px;
+}
+
+.damaged-record-card header {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.damaged-record-card p,
+.damaged-record-card small {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+@keyframes damaged-loading {
+  to { background-position: -200% 0; }
+}
+
+@media (max-width: 900px) {
+  .damaged-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .damaged-form-panel,
+  .damaged-report-panel {
+    min-height: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .damaged-field-row {
+    grid-template-columns: 1fr;
+  }
+
+  .damaged-table-wrap {
+    display: none;
+  }
+
+  .damaged-record-cards {
+    display: grid;
+    gap: 9px;
+    padding: 12px;
+  }
+}
