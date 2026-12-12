@@ -3,6 +3,7 @@ import { http } from '../../../shared/services/http'
 import {
   cancelSale,
   findSaleByNumber,
+  findSaleForAfterSales,
   listDailySales,
   listPaymentMethods,
   listSalesByDateRange,
@@ -343,6 +344,62 @@ describe('ventas service', () => {
     expect(http.get).toHaveBeenCalledWith('/ventas/buscar', {
       params: { numero: '1048', local: 'local-1' },
       mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('searches after-sales by receipt number with local scope', async () => {
+    vi.mocked(http.get).mockResolvedValue({
+      data: {
+        numero_venta: '1048',
+        fecha: '2026-12-12',
+        id_local: 'local-1',
+        local: 'Local Centro',
+        total: 24000,
+        estado: 'Activa',
+        lineas: [{
+          id_producto: 9,
+          nombre_producto: 'Funda iPhone 14 negra',
+          cantidad: 2,
+          precio_unitario: 12000,
+          dias_garantia: 30,
+          unidades_reclamadas: 1,
+        }],
+      },
+    } as never)
+
+    await expect(findSaleForAfterSales('1048', 'local-1', 'Local Centro')).resolves.toMatchObject({
+      saleNumber: '1048',
+      localId: 'local-1',
+      lines: [{
+        productId: '9',
+        unitPrice: 12000,
+        warrantyDays: 30,
+        claimedQuantity: 1,
+      }],
+    })
+    expect(http.get).toHaveBeenCalledWith('/ventas/1048', {
+      params: { local: 'local-1' },
+      mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('retains sale data and marks warranty expired for an API 410 response', async () => {
+    vi.mocked(http.get).mockRejectedValue(apiError(410, {
+      venta: {
+        numero_venta: '1048',
+        fecha: '2026-10-01',
+        total: 12000,
+        lineas: [{
+          nombre_producto: 'Funda iPhone 14 negra',
+          cantidad: 1,
+          garantia_vigente: true,
+        }],
+      },
+    }) as never)
+
+    await expect(findSaleForAfterSales('1048', 'local-1')).resolves.toMatchObject({
+      saleNumber: '1048',
+      lines: [{ warrantyCurrent: false }],
     })
   })
 
