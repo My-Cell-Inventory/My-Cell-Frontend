@@ -20,11 +20,22 @@ const ManualEntryScreen = lazy(() => import(
 const SalesModuleScreen = lazy(() => import(
   '../../features/ventas/screens/SalesModuleScreen'
 ).then((module) => ({ default: module.SalesModuleScreen })))
+const WithdrawalScreen = lazy(() => import(
+  '../../features/caja/screens/WithdrawalScreen'
+).then((module) => ({ default: module.WithdrawalScreen })))
 
 function SalesRoute() {
   return (
     <Suspense fallback={<div className="inventory-loading-fallback" role="status">Cargando ventas…</div>}>
       <SalesModuleScreen />
+    </Suspense>
+  )
+}
+
+function CashRoute() {
+  return (
+    <Suspense fallback={<div className="inventory-loading-fallback" role="status">Cargando caja…</div>}>
+      <WithdrawalScreen />
     </Suspense>
   )
 }
@@ -63,6 +74,7 @@ export function AppRoutes() {
               )}
             />
             <Route path={routes.owner.modules.sales} element={<SalesRoute />} />
+            <Route path={routes.owner.modules.cash} element={<CashRoute />} />
             <Route
               path={routes.owner.userModules}
               element={<Navigate to={routes.owner.modules.identity} replace />}
@@ -81,6 +93,7 @@ export function AppRoutes() {
               element={<ManagerCatalogScreen />}
             />
             <Route path={routes.manager.modules.sales} element={<SalesRoute />} />
+            <Route path={routes.manager.modules.cash} element={<CashRoute />} />
             <Route path={`${routes.manager.root}/:module`} element={<ModulePage />} />
           </Route>
         </Route>
