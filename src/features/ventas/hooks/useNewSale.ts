@@ -28,7 +28,14 @@ export function useNewSale() {
         ? requestError
         : new VentasServiceError('No fue posible registrar la venta. Intenta de nuevo.', 500)
       if (serviceError.status >= 500 || serviceError.status === 0) {
-        showToast('No fue posible registrar la venta. Intenta de nuevo.', 'error')
+        showToast(
+          'No fue posible registrar la venta. Intenta de nuevo.',
+          'error',
+          {
+            label: 'Reintentar',
+            onClick: () => { void registerSale(request, metadata) },
+          },
+        )
       } else {
         setError(serviceError.message)
         setFieldErrors(serviceError.fieldErrors)

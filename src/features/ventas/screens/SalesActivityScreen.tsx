@@ -353,7 +353,7 @@ export function SalesActivityScreen({ mode }: { mode: SalesActivityMode }) {
     localSelection.selectedLocalId,
     selectedLocal,
   ])
-  const dailyLocals = mode === 'daily' && !isOwner ? targetLocals : noSalesLocals
+  const dailyLocals = mode === 'daily' ? targetLocals : noSalesLocals
   const [today] = useState(todayInBogota)
   const [fromDate, setFromDate] = useState(() => daysBefore(todayInBogota(), 7))
   const [toDate, setToDate] = useState(today)

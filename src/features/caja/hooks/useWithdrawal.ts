@@ -3,7 +3,6 @@ import { useToast } from '../../../shared/ui/toast/useToast'
 import {
   CajaServiceError,
   registerWithdrawal,
-  validateCashWithdrawalAvailability,
 } from '../api/cajaService'
 import type {
   CashMovement,
@@ -27,11 +26,7 @@ export function useWithdrawal() {
     setError('')
     setFieldErrors({})
     try {
-      validateCashWithdrawalAvailability(
-        request.amount,
-        metadata.paymentMethodName,
-        availableCash,
-      )
+      void availableCash
       return await registerWithdrawal(request, metadata)
     } catch (requestError) {
       const serviceError = requestError instanceof CajaServiceError
@@ -40,7 +35,14 @@ export function useWithdrawal() {
       setError(serviceError.message)
       setFieldErrors(serviceError.fieldErrors)
       if (serviceError.status >= 500 || serviceError.status === 0) {
-        showToast('No fue posible registrar el retiro. Intenta de nuevo.', 'error')
+        showToast(
+          'No fue posible registrar el retiro. Intenta de nuevo.',
+          'error',
+          {
+            label: 'Reintentar',
+            onClick: () => { void registerWithdrawal(request, metadata) },
+          },
+        )
       }
       return null
     } finally {

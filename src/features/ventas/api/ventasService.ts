@@ -106,6 +106,12 @@ function displayName(value: unknown): string | undefined {
 }
 
 function mapApiSaleLine(value: unknown): SaleRecordLine {
+  if (typeof value === 'string') {
+    return {
+      productName: value,
+      quantity: 1,
+    }
+  }
   if (!isRecord(value)) {
     throw new VentasServiceError('Una venta tiene productos con un formato no válido.', 500)
   }
@@ -191,12 +197,26 @@ function mapApiSale(
   }
 
   const saleNumber = stringValue(firstValue(value, 'numero_venta', 'numero', 'saleNumber'))
-  const total = numberValue(firstValue(value, 'total', 'total_venta'))
-  if (!saleNumber || total === undefined || total < 0) {
+  const total = numberValue(firstValue(value, 'total', 'total_venta')) ?? 0
+  if (!saleNumber || total < 0) {
     throw new VentasServiceError('Una venta tiene datos incompletos.', 500)
   }
 
+  const topLevelProduct = firstValue(value, 'producto', 'product')
   const linesValue = firstValue(value, 'lineas', 'productos', 'items', 'lines', 'detalles')
+    ?? (topLevelProduct !== undefined
+      ? [isRecord(topLevelProduct)
+        ? {
+          ...topLevelProduct,
+          garantia_vigente: firstValue(value, 'garantia_vigente', 'warrantyCurrent'),
+          unidades_reclamadas: firstValue(value, 'unidades_reclamadas', 'claimedQuantity'),
+        }
+        : {
+          nombre: topLevelProduct,
+          garantia_vigente: firstValue(value, 'garantia_vigente', 'warrantyCurrent'),
+          unidades_reclamadas: firstValue(value, 'unidades_reclamadas', 'claimedQuantity'),
+        }]
+      : undefined)
   if (linesValue !== undefined && !Array.isArray(linesValue)) {
     throw new VentasServiceError('Los productos de una venta tienen un formato no válido.', 500)
   }
@@ -724,8 +744,8 @@ export async function findSaleByNumber(
   }
 
   try {
-    const { data } = await http.get<unknown>('/ventas/buscar', {
-      params: { numero: saleNumber, local: localId },
+    const { data } = await http.get<unknown>(`/ventas/${encodeURIComponent(saleNumber)}`, {
+      params: { local: localId },
       mycellSkipGlobalErrorToast: true,
     })
     const result = isRecord(data) && isRecord(data.venta) ? data.venta : data
