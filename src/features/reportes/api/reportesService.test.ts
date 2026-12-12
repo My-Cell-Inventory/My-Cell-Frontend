@@ -1,0 +1,69 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+describe('reports service demo', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    const values = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, String(value)),
+      removeItem: (key: string) => values.delete(key),
+      clear: () => values.clear(),
+    })
+    vi.stubGlobal('window', {
+      setTimeout: (callback: () => void) => {
+        callback()
+        return 0
+      },
+    })
+    vi.doMock('../../identity/demo/isDemoAuthEnabled', () => ({
+      isDemoAuthEnabled: true,
+    }))
+  })
+
+  afterEach(() => {
+    vi.doUnmock('../../identity/demo/isDemoAuthEnabled')
+    vi.unstubAllGlobals()
+  })
+
+  it('builds report totals, local comparison, top products and stock value', async () => {
+    const { getReports } = await import('./reportesService')
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Bogota',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date())
+
+    const report = await getReports(
+      ['demo-local-centro'],
+      { 'demo-local-centro': 'Local Centro' },
+      today,
+      today,
+    )
+
+    expect(report.locals).toHaveLength(1)
+    expect(report.locals[0]).toMatchObject({
+      localId: 'demo-local-centro',
+      localName: 'Local Centro',
+    })
+    expect(report.salesCount).toBeGreaterThanOrEqual(0)
+    expect(report.products).toBeInstanceOf(Array)
+    expect(report.stockTotalValue).toBeGreaterThan(0)
+  })
+
+  it('lists stock by local and calculates inventory value', async () => {
+    const { getStockReport } = await import('./reportesService')
+    const report = await getStockReport(
+      ['demo-local-centro'],
+      { 'demo-local-centro': 'Local Centro' },
+    )
+
+    expect(report.products.length).toBeGreaterThan(0)
+    expect(report.totalValue).toBeGreaterThan(0)
+    expect(report.products[0]).toMatchObject({
+      localId: 'demo-local-centro',
+      localName: 'Local Centro',
+    })
+  })
+})
