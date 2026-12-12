@@ -44,12 +44,18 @@ export interface AfterSalesOperationRequest {
 
 export class AfterSalesServiceError extends Error {
   readonly status: number
-  readonly fieldErrors: Partial<Record<'newProductId' | 'returnedCondition', string>>
+  readonly fieldErrors: Partial<Record<
+    'newProductId' | 'returnedCondition' | 'defectDescription',
+    string
+  >>
 
   constructor(
     message: string,
     status = 400,
-    fieldErrors: Partial<Record<'newProductId' | 'returnedCondition', string>> = {},
+    fieldErrors: Partial<Record<
+      'newProductId' | 'returnedCondition' | 'defectDescription',
+      string
+    >> = {},
   ) {
     super(message)
     this.name = 'AfterSalesServiceError'

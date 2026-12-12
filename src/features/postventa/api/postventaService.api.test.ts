@@ -82,6 +82,46 @@ describe('post-sale API exchange registration', () => {
     })
   })
 
+  it('registers a warranty without charging and omits an unselected replacement', async () => {
+    vi.mocked(http.post).mockResolvedValueOnce({ data: {} } as never)
+
+    await expect(registerAfterSalesOperation({
+      ...exchangeRequest,
+      type: 'Garantía',
+      defectDescription: 'El equipo no carga',
+      deliverReplacement: false,
+    })).resolves.toMatchObject({
+      type: 'Garantía',
+      returnedProductName: 'Funda iPhone 14 negra',
+      deliveredProductName: '',
+      detail: 'Defecto: El equipo no carga',
+      priceDifference: 0,
+    })
+    expect(http.post).toHaveBeenCalledWith('/postventas', {
+      tipo: 'garantia',
+      numero_venta: '1048',
+      id_producto_devuelto: 'product-returned',
+      descripcion_defecto: 'El equipo no carga',
+    }, { mycellSkipGlobalErrorToast: true })
+  })
+
+  it('includes the selected replacement in a warranty request', async () => {
+    vi.mocked(http.post).mockResolvedValueOnce({ data: { id: 21 } } as never)
+
+    await registerAfterSalesOperation({
+      ...exchangeRequest,
+      type: 'Garantía',
+      defectDescription: 'No enciende',
+      deliverReplacement: true,
+    })
+
+    expect(vi.mocked(http.post).mock.calls[0]?.[1]).toMatchObject({
+      tipo: 'garantia',
+      id_producto_entregado: 'product-delivered',
+      descripcion_defecto: 'No enciende',
+    })
+  })
+
   it('maps validation and already-claimed API errors', async () => {
     vi.mocked(http.post).mockRejectedValueOnce(apiError(400, {
       errors: [{ loc: ['body', 'id_producto_entregado'], msg: 'Elige un producto válido.' }],
@@ -105,15 +145,41 @@ describe('post-sale API exchange registration', () => {
       status: 409,
       message: 'Esta unidad ya fue reclamada.',
     })
+
+    vi.mocked(http.post).mockRejectedValueOnce(apiError(400, {
+      errors: [{ loc: ['body', 'descripcion_defecto'], msg: 'Describe el defecto.' }],
+    }) as never)
+    await expect(registerAfterSalesOperation({
+      ...exchangeRequest,
+      type: 'Garantía',
+      defectDescription: 'No enciende',
+      deliverReplacement: false,
+    })).rejects.toMatchObject({
+      status: 400,
+      fieldErrors: { defectDescription: 'Describe el defecto.' },
+    })
   })
 
-  it('returns a retryable error for server failures and rejects malformed success data', async () => {
+  it('returns a retryable error for server failures and rejects malformed exchange success data', async () => {
     vi.mocked(http.post).mockRejectedValueOnce(apiError(500, {
       detail: 'Internal error',
     }) as never)
     await expect(registerAfterSalesOperation(exchangeRequest)).rejects.toMatchObject({
       status: 500,
       message: 'No fue posible registrar el cambio. Intenta de nuevo.',
+    })
+
+    vi.mocked(http.post).mockRejectedValueOnce(apiError(500, {
+      detail: 'Internal error',
+    }) as never)
+    await expect(registerAfterSalesOperation({
+      ...exchangeRequest,
+      type: 'Garantía',
+      defectDescription: 'No carga',
+      deliverReplacement: false,
+    })).rejects.toMatchObject({
+      status: 500,
+      message: 'No fue posible registrar la garantía. Intenta de nuevo.',
     })
 
     vi.mocked(http.post).mockResolvedValueOnce({ data: { diferencia: '5000' } } as never)

@@ -297,7 +297,7 @@ export function SaleSearchScreen() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [operationError, setOperationError] = useState('')
   const [operationFieldErrors, setOperationFieldErrors] = useState<
-    Partial<Record<'newProductId' | 'returnedCondition', string>>
+    Partial<Record<'newProductId' | 'returnedCondition' | 'defectDescription', string>>
   >({})
   const [notificationError, setNotificationError] = useState('')
 
@@ -475,7 +475,11 @@ export function SaleSearchScreen() {
       const refreshedCounts = getAfterSalesClaimCounts(sale.saleNumber)
       setClaimedCounts(new Map(sale.lines.map((line, index) => [
         index,
-        Math.max(line.claimedQuantity ?? 0, refreshedCounts.get(index) ?? 0),
+        Math.max(
+          line.claimedQuantity ?? 0,
+          refreshedCounts.get(index) ?? 0,
+          (claimedCounts.get(index) ?? 0) + Number(index === operation.lineIndex),
+        ),
       ])))
       setProductReloadVersion((version) => version + 1)
       setHistoryReloadVersion((version) => version + 1)
@@ -526,7 +530,7 @@ export function SaleSearchScreen() {
       : selectedLocal?.name ?? 'el local seleccionado'
     : assignedLocalName
   const changeEnabled = true
-  const warrantyEnabled = isAfterSalesDemoEnabled()
+  const warrantyEnabled = true
 
   return (
     <section className="after-sales-screen">
@@ -611,11 +615,6 @@ export function SaleSearchScreen() {
                   />
                 ))}
               </div>
-              {!warrantyEnabled && (
-                <p className="after-sales-api-notice">
-                  Cambios conectados. El registro de garantías se habilitará al configurar su API.
-                </p>
-              )}
             </div>
           )}
         </section>
