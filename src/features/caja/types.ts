@@ -31,3 +31,27 @@ export interface WithdrawalMetadata {
 }
 
 export type WithdrawalField = 'localId' | 'amount' | 'paymentMethodId' | 'description'
+
+export interface CashClosure {
+  id: string
+  localId: string
+  localName: string
+  closureDate: string
+  closedAt: string
+  expectedAmount: number
+  countedAmount: number
+  difference: number
+  closedBy: string
+}
+
+export interface CashCloseRequest {
+  localId: string
+  countedAmount: number
+}
+
+export interface CashCloseMetadata {
+  localName: string
+  closedBy: string
+}
+
+export type CashCloseField = 'localId' | 'countedAmount'
