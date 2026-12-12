@@ -3,6 +3,7 @@ import {
   createCategory,
   createProduct,
   applyDemoStockEntry,
+  applyDemoStockExit,
   deleteProduct,
   deleteCategory,
   getProductCost,
@@ -90,6 +91,34 @@ describe('productos service', () => {
       hasMovements: true,
     })
 
+  })
+
+  it('subtracts demo sale quantities from the selected local without changing average cost', async () => {
+    applyDemoStockExit('demo-local-centro', [{
+      productId: 'demo-product-1',
+      quantity: 2,
+    }])
+
+    const updated = (await listProducts()).find((product) => product.id === 'demo-product-1')
+    expect(updated).toMatchObject({
+      stockTotal: 40,
+      stockByLocal: {
+        'demo-local-centro': 22,
+        'demo-local-unicentro': 18,
+      },
+      averageCost: 4500,
+      hasMovements: true,
+    })
+  })
+
+  it('rejects a demo sale that exceeds local stock without changing inventory', async () => {
+    expect(() => applyDemoStockExit('demo-local-centro', [{
+      productId: 'demo-product-1',
+      quantity: 25,
+    }])).toThrow('No se pudo completar la venta')
+
+    const unchanged = (await listProducts()).find((product) => product.id === 'demo-product-1')
+    expect(unchanged?.stockByLocal?.['demo-local-centro']).toBe(24)
   })
 
   it('reverses a demo carga and rejects a reversal that would make stock negative', async () => {

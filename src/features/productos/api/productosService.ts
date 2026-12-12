@@ -168,6 +168,49 @@ export function applyDemoStockEntry(
   writeProducts(updatedProducts)
 }
 
+export function applyDemoStockExit(
+  localId: string,
+  lines: Array<{ productId: string; quantity: number }>,
+) {
+  const products = readProducts()
+  const quantitiesByProduct = new Map<string, number>()
+
+  lines.forEach((line) => {
+    quantitiesByProduct.set(
+      line.productId,
+      (quantitiesByProduct.get(line.productId) ?? 0) + line.quantity,
+    )
+  })
+
+  for (const [productId, quantity] of quantitiesByProduct) {
+    const product = products.find((candidate) => candidate.id === productId)
+    if (
+      !product
+      || product.status !== 'active'
+      || product.salePrice === null
+      || (product.stockByLocal?.[localId] ?? 0) < quantity
+      || product.stockTotal < quantity
+    ) {
+      throw new ProductosServiceError('No se pudo completar la venta', 422)
+    }
+  }
+
+  writeProducts(products.map((product) => {
+    const quantity = quantitiesByProduct.get(product.id)
+    if (!quantity) return product
+    const localStock = product.stockByLocal?.[localId] ?? 0
+    return {
+      ...product,
+      stockTotal: product.stockTotal - quantity,
+      stockByLocal: {
+        ...product.stockByLocal,
+        [localId]: localStock - quantity,
+      },
+      hasMovements: true,
+    }
+  }))
+}
+
 export function reverseDemoStockEntry(
   localId: string,
   lines: Array<{ productId: string; quantity: number; unitCost: number }>,
@@ -380,6 +423,7 @@ export async function listCatalog(localId: string): Promise<CatalogProduct[]> {
           id: product.id,
           name: product.name,
           salePrice: product.salePrice,
+          warrantyDays: product.warrantyDays,
         }]
       })
   }
@@ -401,6 +445,7 @@ export async function listCatalog(localId: string): Promise<CatalogProduct[]> {
         id_producto?: unknown
         nombre?: unknown
         precio_venta?: unknown
+        dias_garantia?: unknown
       }
       if (
         (typeof product.id_producto !== 'string' && typeof product.id_producto !== 'number')
@@ -414,6 +459,10 @@ export async function listCatalog(localId: string): Promise<CatalogProduct[]> {
         id: String(product.id_producto),
         name: product.nombre,
         salePrice: product.precio_venta,
+        ...(typeof product.dias_garantia === 'number'
+          && Number.isFinite(product.dias_garantia)
+          ? { warrantyDays: product.dias_garantia }
+          : {}),
       }
     })
   } catch (error) {

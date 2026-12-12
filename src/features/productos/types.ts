@@ -27,6 +27,7 @@ export interface CatalogProduct {
   id: string
   name: string
   salePrice: number
+  warrantyDays?: number
 }
 
 export interface ProductFormValues {
