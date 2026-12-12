@@ -24,7 +24,7 @@ export interface PaymentMethodRecord {
   name: 'Efectivo' | 'Transferencia'
 }
 
-export type SaleField = 'localId' | 'paymentMethodId' | 'sellerId' | 'lines'
+export type SaleField = 'localId' | 'paymentMethodId' | 'sellerId' | 'lines' | 'cancellationReason'
 
 export interface SaleResult {
   saleNumber: string
@@ -32,6 +32,7 @@ export interface SaleResult {
 }
 
 export interface SaleRecordLine {
+  productId?: string
   productName: string
   quantity: number
   warrantyDays?: number
@@ -51,6 +52,7 @@ export interface SaleRecord {
   total: number
   profit?: number
   status: string
+  cancellationReason?: string
 }
 
 export interface CashSummary {

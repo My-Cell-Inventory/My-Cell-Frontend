@@ -211,6 +211,45 @@ export function applyDemoStockExit(
   }))
 }
 
+export function returnDemoStockExit(
+  localId: string,
+  lines: Array<{ productId: string; quantity: number }>,
+) {
+  const products = readProducts()
+  const quantitiesByProduct = new Map<string, number>()
+
+  lines.forEach((line) => {
+    if (!Number.isInteger(line.quantity) || line.quantity < 1) {
+      throw new ProductosServiceError('No se puede devolver una cantidad de stock no válida.', 400)
+    }
+    quantitiesByProduct.set(
+      line.productId,
+      (quantitiesByProduct.get(line.productId) ?? 0) + line.quantity,
+    )
+  })
+
+  for (const productId of quantitiesByProduct.keys()) {
+    if (!products.some((product) => product.id === productId)) {
+      throw new ProductosServiceError('Uno de los productos ya no está disponible.', 400)
+    }
+  }
+
+  writeProducts(products.map((product) => {
+    const quantity = quantitiesByProduct.get(product.id)
+    if (!quantity) return product
+    const localStock = product.stockByLocal?.[localId] ?? 0
+    return {
+      ...product,
+      stockTotal: product.stockTotal + quantity,
+      stockByLocal: {
+        ...product.stockByLocal,
+        [localId]: localStock + quantity,
+      },
+      hasMovements: true,
+    }
+  }))
+}
+
 export function reverseDemoStockEntry(
   localId: string,
   lines: Array<{ productId: string; quantity: number; unitCost: number }>,

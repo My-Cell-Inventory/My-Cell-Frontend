@@ -6,8 +6,10 @@ import { findDemoAccountByDocument } from '../../identity/demo/demoCredentials'
 import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
 import { useDailySales, type SalesLocalOption } from '../hooks/useDailySales'
 import { useSaleLookup } from '../hooks/useSaleLookup'
+import { useAnularVenta } from '../hooks/useAnularVenta'
 import { useSalesHistory } from '../hooks/useSalesHistory'
 import type { SaleRecord, SaleRecordLine } from '../types'
+import { AnularVentaModal } from '../components/AnularVentaModal'
 
 type SalesActivityMode = 'history' | 'daily' | 'search'
 const noSalesLocals: SalesLocalOption[] = []
@@ -108,9 +110,11 @@ function SaleProducts({ lines }: { lines: SaleRecordLine[] }) {
 function SalesTable({
   sales,
   isOwner,
+  onCancelSale,
 }: {
   sales: SaleRecord[]
   isOwner: boolean
+  onCancelSale?: (sale: SaleRecord) => void
 }) {
   return (
     <>
@@ -128,6 +132,7 @@ function SalesTable({
               <th>Total</th>
               {isOwner && <th>Ganancia</th>}
               <th>Estado</th>
+              {isOwner && <th>Acciones</th>}
             </tr>
           </thead>
           <tbody>
@@ -148,7 +153,27 @@ function SalesTable({
                       {sale.profit === undefined ? '—' : formatCurrency(sale.profit)}
                     </td>
                   )}
-                  <td><span className={`sales-status-badge ${status.className}`}>{status.label}</span></td>
+                  <td>
+                    <span className={`sales-status-badge ${status.className}`}>{status.label}</span>
+                    {status.className === 'is-cancelled' && sale.cancellationReason && (
+                      <small className="sales-cancellation-reason">
+                        Motivo: {sale.cancellationReason}
+                      </small>
+                    )}
+                  </td>
+                  {isOwner && (
+                    <td>
+                      {status.className === 'is-active' && onCancelSale && (
+                        <button
+                          className="sales-cancel-action"
+                          type="button"
+                          onClick={() => onCancelSale(sale)}
+                        >
+                          Anular
+                        </button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               )
             })}
@@ -164,6 +189,11 @@ function SalesTable({
                 <strong className="sales-record-number">#{sale.saleNumber}</strong>
                 <span className={`sales-status-badge ${status.className}`}>{status.label}</span>
               </header>
+              {status.className === 'is-cancelled' && sale.cancellationReason && (
+                <p className="sales-cancellation-reason">
+                  Motivo: {sale.cancellationReason}
+                </p>
+              )}
               <div className="sales-record-card-meta">
                 {isOwner && <span>{formatDate(sale.soldAt)}</span>}
                 <span>{formatTime(sale.soldAt)}</span>
@@ -179,6 +209,15 @@ function SalesTable({
                   <span><small>Ganancia</small>{formatCurrency(sale.profit)}</span>
                 )}
                 <strong>{formatCurrency(sale.total)}</strong>
+                {isOwner && status.className === 'is-active' && onCancelSale && (
+                  <button
+                    className="sales-cancel-action"
+                    type="button"
+                    onClick={() => onCancelSale(sale)}
+                  >
+                    Anular
+                  </button>
+                )}
               </footer>
             </article>
           )
@@ -200,15 +239,17 @@ function SalesList({
   sales,
   isOwner,
   emptyMessage,
+  onCancelSale,
 }: {
   sales: SaleRecord[]
   isOwner: boolean
   emptyMessage: string
+  onCancelSale?: (sale: SaleRecord) => void
 }) {
   if (!sales.length) {
     return <div className="sales-activity-empty"><EmptyState message={emptyMessage} /></div>
   }
-  return <SalesTable sales={sales} isOwner={isOwner} />
+  return <SalesTable sales={sales} isOwner={isOwner} onCancelSale={onCancelSale} />
 }
 
 function SaleLookupResult({ sale }: { sale: SaleRecord }) {
@@ -308,7 +349,9 @@ export function SalesActivityScreen({ mode }: { mode: SalesActivityMode }) {
   const historyLocals = mode === 'history' && isOwner ? targetLocals : noSalesLocals
   const daily = useDailySales(dailyLocals)
   const history = useSalesHistory(historyLocals, appliedRange.from, appliedRange.to)
+  const cancellation = useAnularVenta()
   const lookup = useSaleLookup()
+  const [saleToCancel, setSaleToCancel] = useState<SaleRecord | null>(null)
   const [saleNumberInput, setSaleNumberInput] = useState('')
 
   if (!user) return null
@@ -344,6 +387,18 @@ export function SalesActivityScreen({ mode }: { mode: SalesActivityMode }) {
     })
   }
 
+  const handleCancelSale = async (sale: SaleRecord, reason: string) => {
+    if (await cancellation.submit(sale.id, reason)) {
+      setSaleToCancel(null)
+      history.reload()
+    }
+  }
+
+  const openCancelSale = (sale: SaleRecord) => {
+    cancellation.clearErrors()
+    setSaleToCancel(sale)
+  }
+
   if (isOwner && localSelection.isLoadingLocals && !targetLocals.length) {
     return <div className="sales-activity-content"><SalesSkeleton /></div>
   }
@@ -372,14 +427,16 @@ export function SalesActivityScreen({ mode }: { mode: SalesActivityMode }) {
   }
 
   if (mode === 'history') {
-    const total = history.sales.reduce((sum, sale) => sum + sale.total, 0)
-    const profits = history.sales.filter((sale) => sale.profit !== undefined)
+    const activeSales = history.sales.filter((sale) => saleStatus(sale.status).className === 'is-active')
+    const total = activeSales.reduce((sum, sale) => sum + sale.total, 0)
+    const profits = activeSales.filter((sale) => sale.profit !== undefined)
     const totalProfit = profits.reduce((sum, sale) => sum + (sale.profit ?? 0), 0)
     const localLabel = localSelection.selectedLocalId === 'all'
       ? 'Todos los locales'
       : selectedLocal?.name ?? 'Local seleccionado'
 
     return (
+      <>
       <section className="sales-activity-content" aria-labelledby="sales-activity-title">
         <header className="sales-activity-heading">
           <div>
@@ -410,7 +467,7 @@ export function SalesActivityScreen({ mode }: { mode: SalesActivityMode }) {
             </label>
             <button className="button-primary" type="submit">Consultar</button>
             <div className="sales-history-totals" aria-live="polite">
-              <span>Ventas<strong>{history.sales.length}</strong></span>
+              <span>Ventas<strong>{activeSales.length}</strong></span>
               <span>Total<strong>{formatCurrency(total)}</strong></span>
               {profits.length > 0 && (
                 <span>Ganancia<strong>{formatCurrency(totalProfit)}</strong></span>
@@ -432,10 +489,26 @@ export function SalesActivityScreen({ mode }: { mode: SalesActivityMode }) {
               sales={history.sales}
               isOwner
               emptyMessage="No hay ventas registradas en este rango de fechas."
+              onCancelSale={openCancelSale}
             />
           )}
         </section>
       </section>
+      {saleToCancel && (
+        <AnularVentaModal
+          sale={saleToCancel}
+          isSubmitting={cancellation.isSubmitting}
+          error={cancellation.error}
+          fieldErrors={cancellation.fieldErrors}
+          onClose={() => {
+            setSaleToCancel(null)
+            cancellation.clearErrors()
+          }}
+          onConfirm={(sale, reason) => { void handleCancelSale(sale, reason) }}
+          onClearErrors={cancellation.clearErrors}
+        />
+      )}
+      </>
     )
   }
 

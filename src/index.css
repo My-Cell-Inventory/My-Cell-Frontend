@@ -8321,7 +8321,7 @@ input:focus-visible {
 
 .sales-record-table {
   width: 100%;
-  min-width: 900px;
+  min-width: 1000px;
   border-collapse: collapse;
   color: var(--color-text);
   text-align: left;
@@ -8401,6 +8401,55 @@ input:focus-visible {
   border-color: #f2c5c5;
   color: var(--color-error);
   background: var(--color-error-bg);
+}
+
+.sales-cancellation-reason {
+  display: block;
+  max-width: 230px;
+  margin-top: 5px;
+  color: var(--color-muted);
+  font-size: 9px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.sales-cancel-action {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid #f2c5c5;
+  border-radius: 7px;
+  color: var(--color-error);
+  background: var(--color-surface);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sales-cancel-action:hover {
+  background: var(--color-error-bg);
+}
+
+.users-dialog.sales-cancel-dialog {
+  width: min(520px, calc(100vw - 32px));
+}
+
+.sales-cancel-form {
+  gap: 16px;
+}
+
+.sales-cancel-form .users-dialog-intro {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.sales-cancel-form textarea {
+  min-height: 104px;
+  resize: vertical;
+}
+
+.sales-cancel-error {
+  margin: -5px 0 0;
 }
 
 .sales-warranty-badge.is-unknown {
@@ -8664,11 +8713,35 @@ input:focus-visible {
   }
 
   .sales-record-table {
-    min-width: 780px;
+    min-width: 1000px;
   }
 }
 
 @media (max-width: 600px) {
+  .users-dialog-backdrop.sales-cancel-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .users-dialog.sales-cancel-dialog {
+    width: 100%;
+    max-width: none;
+    max-height: min(92dvh, 720px);
+    overflow-y: auto;
+    border-radius: 18px 18px 0 0;
+  }
+
+  .sales-cancel-dialog .users-dialog-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .sales-cancel-dialog .users-dialog-actions button {
+    min-width: 0;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
   .sales-module-tabs {
     width: calc(100% - 24px);
     max-width: none;
@@ -8739,6 +8812,14 @@ input:focus-visible {
     align-items: center;
     justify-content: space-between;
     gap: 10px;
+  }
+
+  .sales-record-card > footer {
+    flex-wrap: wrap;
+  }
+
+  .sales-record-card footer .sales-cancel-action {
+    margin-left: auto;
   }
 
   .sales-record-card-meta {
