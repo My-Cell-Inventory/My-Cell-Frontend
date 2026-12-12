@@ -193,7 +193,11 @@ describe('manual inventory entry API', () => {
       isAxiosError: true,
       response: {
         status,
-        data: status === 409 ? { message: 'La carga ya no está activa' } : {},
+        data: status === 400
+          ? { code: 'stock_negative', message: 'Algunos productos quedarían con stock negativo.' }
+          : status === 409
+            ? { message: 'La carga ya no está activa' }
+            : {},
       },
     })
 
@@ -231,6 +235,37 @@ describe('manual inventory entry API', () => {
         id_producto: 'product-4',
         cantidad: 20,
         costo_unitario: 4000,
+      }],
+    }, { mycellSkipGlobalErrorToast: true })
+  })
+
+  it('does not send empty product ids for new CSV products in confirmation', async () => {
+    request.post.mockResolvedValueOnce({ data: { id_carga: 78 } })
+    const mixedEntry = {
+      ...manualEntry,
+      lines: [
+        ...manualEntry.lines,
+        {
+          productId: '',
+          categoryId: 'category-new',
+          productName: 'Audífono nuevo',
+          categoryName: 'Audio',
+          quantity: 2,
+          unitCost: 3000,
+        },
+      ],
+    }
+
+    await expect(confirmCsvLoad(mixedEntry, 'preview-token-mixed')).resolves.toMatchObject({
+      id: '78',
+    })
+    expect(request.post).toHaveBeenCalledWith('/cargas/confirm', {
+      id_local: 'local-2',
+      file_token: 'preview-token-mixed',
+      lineas: [{
+        id_producto: 'product-4',
+        cantidad: 3,
+        costo_unitario: 4500,
       }],
     }, { mycellSkipGlobalErrorToast: true })
   })
@@ -364,6 +399,26 @@ describe('manual inventory entry API', () => {
     await expect(confirmCsvLoad(manualEntry, 'preview-token')).rejects.toMatchObject({
       status,
       message,
+    })
+  })
+
+  it('preserves a cancellation 400 message when it is not a stock negative error', async () => {
+    request.patch.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: {
+        status: 400,
+        data: { code: 'invalid_reason', message: 'El motivo de anulación no es válido.' },
+      },
+    })
+
+    await expect(cancelManualLoad({
+      ...manualEntry,
+      id: 'load-12',
+      totalCost: 13500,
+      createdAt: '2026-12-11',
+    }, 'Error')).rejects.toMatchObject({
+      status: 400,
+      message: 'El motivo de anulación no es válido.',
     })
   })
 

@@ -542,7 +542,7 @@ export async function confirmCsvLoad(
       {
         id_local: request.localId,
         file_token: fileToken,
-        lineas: request.lines.map((line) => ({
+        lineas: request.lines.filter((line) => Boolean(line.productId)).map((line) => ({
           id_producto: line.productId,
           cantidad: line.quantity,
           costo_unitario: line.unitCost,
@@ -664,15 +664,37 @@ export async function cancelManualLoad(
   } catch (error) {
     const status = axios.isAxiosError(error) ? error.response?.status ?? 500 : 500
     const data = axios.isAxiosError(error)
-      ? error.response?.data as { message?: unknown; detail?: unknown } | undefined
+      ? error.response?.data as {
+        message?: unknown
+        mensaje?: unknown
+        detail?: unknown
+        error?: unknown
+        code?: unknown
+        codigo?: unknown
+      } | undefined
       : undefined
     const responseMessage = typeof data?.message === 'string'
       ? data.message
-      : typeof data?.detail === 'string'
-        ? data.detail
-        : undefined
+      : typeof data?.mensaje === 'string'
+        ? data.mensaje
+        : typeof data?.detail === 'string'
+          ? data.detail
+          : typeof data?.error === 'string'
+            ? data.error
+            : undefined
+    const errorCode = typeof data?.code === 'string'
+      ? data.code
+      : typeof data?.codigo === 'string'
+        ? data.codigo
+        : ''
+    const normalizedMessage = responseMessage?.toLocaleLowerCase() ?? ''
+    const isNegativeStockError = errorCode === 'stock_negative'
+      || normalizedMessage.includes('stock negativo')
+      || normalizedMessage.includes('inventario negativo')
     const message = status === 400
-      ? 'No se puede anular: algún producto quedaría con stock negativo'
+      ? isNegativeStockError
+        ? 'No se puede anular: algún producto quedaría con stock negativo'
+        : responseMessage || 'No fue posible anular la carga. Revisa los datos e intenta de nuevo.'
       : status === 409
         ? responseMessage || 'La carga ya no está activa y no se puede anular.'
         : responseMessage || 'No fue posible anular la carga. Intenta de nuevo.'

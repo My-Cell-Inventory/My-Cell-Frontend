@@ -461,12 +461,12 @@ export function CsvEntryForm({
                   }}
                   placeholder="Nombre del proveedor"
                   maxLength={120}
-                  disabled={isBusy}
+                  disabled={isBusy || Boolean(draft)}
                 />
                 <datalist id="inventory-csv-suppliers">
                   {suppliers.map((supplier) => <option key={supplier.id} value={supplier.name} />)}
                 </datalist>
-                <small>Si no existe, se crea al guardar.</small>
+                <small>{draft ? 'Dato bloqueado después de leer el archivo.' : 'Si no existe, se crea al guardar.'}</small>
               </label>
               <label className="manual-entry-field">
                 <span>Número de documento</span>
@@ -478,9 +478,9 @@ export function CsvEntryForm({
                   }}
                   placeholder="Ej. REM-2318"
                   maxLength={80}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || Boolean(draft)}
                 />
-                <small>Sin número: se compara proveedor + fecha + total.</small>
+                <small>{draft ? 'Dato tomado del archivo CSV.' : 'Sin número: se compara proveedor + fecha + total.'}</small>
               </label>
               <label className="manual-entry-field">
                 <span>Fecha del documento</span>
@@ -491,7 +491,7 @@ export function CsvEntryForm({
                     setDocumentDate(event.target.value)
                     setFormError('')
                   }}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || Boolean(draft)}
                 />
                 <small>Solo referencia. El stock cuenta desde hoy.</small>
               </label>
