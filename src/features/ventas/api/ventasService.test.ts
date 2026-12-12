@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { http } from '../../../shared/services/http'
 import {
+  cancelSale,
   findSaleByNumber,
   listDailySales,
   listPaymentMethods,
@@ -12,6 +13,7 @@ vi.mock('../../../shared/services/http', () => ({
   http: {
     get: vi.fn(),
     post: vi.fn(),
+    patch: vi.fn(),
   },
 }))
 
@@ -103,6 +105,43 @@ describe('ventas service', () => {
     })
   })
 
+  it('sends the cancellation reason to the sale cancellation endpoint', async () => {
+    vi.mocked(http.patch).mockResolvedValue({ data: { estado: 'Anulada' } } as never)
+
+    await expect(cancelSale('sale-14', 'Producto equivocado')).resolves.toBeUndefined()
+    expect(http.patch).toHaveBeenCalledWith(
+      '/ventas/sale-14/anular',
+      { motivo: 'Producto equivocado' },
+      { mycellSkipGlobalErrorToast: true },
+    )
+  })
+
+  it('rejects a missing or too-short cancellation reason before requesting the API', async () => {
+    for (const reason of ['  ', 'mal']) {
+      await expect(cancelSale('sale-14', reason)).rejects.toMatchObject({
+        status: 400,
+        fieldErrors: { cancellationReason: 'Escribe un motivo de al menos 5 caracteres.' },
+      })
+    }
+    expect(http.patch).not.toHaveBeenCalled()
+  })
+
+  it('maps cancellation validation and already-cancelled errors', async () => {
+    vi.mocked(http.patch).mockRejectedValueOnce(apiError(400, {
+      errors: [{ loc: ['body', 'motivo'], msg: 'El motivo es obligatorio.' }],
+    }) as never)
+    await expect(cancelSale('sale-14', 'Motivo válido')).rejects.toMatchObject({
+      status: 400,
+      fieldErrors: { cancellationReason: 'El motivo es obligatorio.' },
+    })
+
+    vi.mocked(http.patch).mockRejectedValueOnce(apiError(409, { detail: 'Conflict' }) as never)
+    await expect(cancelSale('sale-14', 'Motivo válido')).rejects.toMatchObject({
+      status: 409,
+      message: 'La venta ya fue anulada.',
+    })
+  })
+
   it('does not expose stock details from an unprocessable sale', async () => {
     vi.mocked(http.post).mockRejectedValue(apiError(422, {
       detail: 'Insufficient stock for product 1: available 0',
@@ -136,25 +175,37 @@ describe('ventas service', () => {
   it('loads the manager daily sales and cash summary for the assigned local', async () => {
     vi.mocked(http.get).mockResolvedValue({
       data: {
-        ventas: [{
-          id_venta: 4,
-          numero_venta: 1052,
-          fecha: '2026-12-12',
-          hora: '10:33',
-          id_local: 'local-1',
-          local: 'Local Centro',
-          lineas: [{
-            cantidad: 1,
-            nombre_producto: 'Vidrio templado iPhone 13',
-            dias_garantia: 15,
-            fecha_vencimiento_garantia: '2026-12-27',
-          }],
-          vendedor: 'Kevin Arango',
-          medio_pago: 'Efectivo',
-          total: 23000,
-          ganancia: 14000,
-          estado: 'Activa',
-        }],
+        ventas: [
+          {
+            id_venta: 4,
+            numero_venta: 1052,
+            fecha: '2026-12-12',
+            hora: '10:33',
+            id_local: 'local-1',
+            local: 'Local Centro',
+            lineas: [{
+              cantidad: 1,
+              nombre_producto: 'Vidrio templado iPhone 13',
+              dias_garantia: 15,
+              fecha_vencimiento_garantia: '2026-12-27',
+            }],
+            vendedor: 'Kevin Arango',
+            medio_pago: 'Efectivo',
+            total: 23000,
+            ganancia: 14000,
+            estado: 'Activa',
+          },
+          {
+            id_venta: 5,
+            numero_venta: 1053,
+            fecha: '2026-12-12',
+            hora: '10:40',
+            id_local: 'local-1',
+            total: 10000,
+            medio_pago: 'Transferencia',
+            estado: 'Anulada',
+          },
+        ],
         resumen_caja: { ingresos: 23000, egresos: 4000, saldo: 19000 },
       },
     } as never)
@@ -218,6 +269,26 @@ describe('ventas service', () => {
       params: { local: 'local-1', desde: '2026-12-05', hasta: '2026-12-12' },
       mycellSkipGlobalErrorToast: true,
     })
+  })
+
+  it('preserves the cancellation reason in owner history records', async () => {
+    vi.mocked(http.get).mockResolvedValue({
+      data: [{
+        id_venta: 8,
+        numero_venta: '1049',
+        fecha: '2026-12-12',
+        local: { id: 'local-1', nombre: 'Local Centro' },
+        total: 40000,
+        estado: 'Anulada',
+        motivo_anulacion: 'Se registró el producto equivocado',
+      }],
+    } as never)
+
+    await expect(listSalesByDateRange('local-1', '2026-12-12', '2026-12-12'))
+      .resolves.toMatchObject([{
+        status: 'Anulada',
+        cancellationReason: 'Se registró el producto equivocado',
+      }])
   })
 
   it('looks up warranty data by sale number within the manager local', async () => {

@@ -5,6 +5,7 @@ import {
   applyDemoStockExit,
   listProducts,
   ProductosServiceError,
+  returnDemoStockExit,
 } from '../../productos/api/productosService'
 import type {
   CashSummary,
@@ -45,6 +46,8 @@ interface DemoSaleRecord {
   sellerName?: string | null
   createdAt?: string
   lines?: SaleRecordLine[]
+  status?: string
+  cancellationReason?: string
 }
 
 type ApiRecord = Record<string, unknown>
@@ -144,8 +147,15 @@ function mapApiSaleLine(value: unknown): SaleRecordLine {
   const warrantyCurrent = typeof warrantyCurrentValue === 'boolean'
     ? warrantyCurrentValue
     : undefined
+  const productId = stringValue(firstValue(
+    value,
+    'id_producto',
+    'producto_id',
+    'productId',
+  )) ?? stringValue(firstValue(productRecord, 'id_producto', 'id', 'productId'))
 
   return {
+    ...(productId ? { productId } : {}),
     productName: name,
     quantity,
     ...(warrantyDays !== undefined ? { warrantyDays } : {}),
@@ -206,6 +216,12 @@ function mapApiSale(
     'paymentMethod',
   )) ?? stringValue(firstValue(value, 'nombre_medio_pago', 'medio_pago_nombre')) ?? '—'
   const profit = numberValue(firstValue(value, 'ganancia', 'utilidad', 'profit'))
+  const cancellationReason = stringValue(firstValue(
+    value,
+    'motivo_anulacion',
+    'motivo',
+    'cancellationReason',
+  ))
 
   return {
     id: saleId,
@@ -219,6 +235,7 @@ function mapApiSale(
     total,
     ...(profit !== undefined ? { profit } : {}),
     status: stringValue(firstValue(value, 'estado', 'status')) ?? 'Activa',
+    ...(cancellationReason ? { cancellationReason } : {}),
   }
 }
 
@@ -279,8 +296,14 @@ function mapDemoSale(
     sellerName: sale.sellerName ?? null,
     paymentMethodName: sale.paymentMethodName ?? '—',
     total: sale.total,
-    status: 'Activa',
+    status: sale.status ?? 'Activa',
+    ...(sale.cancellationReason ? { cancellationReason: sale.cancellationReason } : {}),
   }
+}
+
+function isCancelledSale(status: string) {
+  const normalized = normalizeText(status)
+  return normalized.includes('anul') || normalized.includes('cancel')
 }
 
 function parsePaymentMethod(value: ApiPaymentMethod): PaymentMethodRecord | null {
@@ -343,6 +366,9 @@ function mapApiField(field: string): SaleField | undefined {
   }
   if (['id_vendedor', 'vendedor', 'seller_id'].includes(normalized)) return 'sellerId'
   if (['lineas', 'lines', 'id_producto', 'cantidad'].includes(normalized)) return 'lines'
+  if (['motivo', 'motivo_anulacion', 'reason', 'cancellation_reason'].includes(normalized)) {
+    return 'cancellationReason'
+  }
   return undefined
 }
 
@@ -393,6 +419,27 @@ function getApiError(error: unknown, fallback: string) {
   )
 }
 
+function getCancellationApiError(error: unknown) {
+  const fallback = 'No fue posible anular la venta. Intenta de nuevo.'
+  if (!axios.isAxiosError(error)) return new VentasServiceError(fallback, 500)
+  const status = error.response?.status ?? 0
+  const data = error.response?.data as { message?: unknown; detail?: unknown } | undefined
+  const fields = extractFieldErrors(error.response?.data)
+  if (status === 409) {
+    return new VentasServiceError('La venta ya fue anulada.', status)
+  }
+  const responseMessage = data?.message ?? data?.detail
+  return new VentasServiceError(
+    status === 400 && typeof responseMessage === 'string'
+      ? responseMessage
+      : status === 400
+        ? 'Revisa el motivo de la anulación.'
+        : fallback,
+    status || 500,
+    status === 400 ? fields : {},
+  )
+}
+
 function readDemoSales(): DemoSaleRecord[] {
   try {
     const raw = localStorage.getItem(salesStorageKey)
@@ -412,10 +459,12 @@ function readDemoSales(): DemoSaleRecord[] {
           if (!productName || quantity === undefined || quantity < 1) return []
           const warrantyDays = numberValue(line.warrantyDays)
           const warrantyExpiresAt = stringValue(line.warrantyExpiresAt)
+          const productId = stringValue(line.productId)
           const warrantyCurrent = typeof line.warrantyCurrent === 'boolean'
             ? line.warrantyCurrent
             : undefined
           return [{
+            ...(productId ? { productId } : {}),
             productName,
             quantity,
             ...(warrantyDays !== undefined ? { warrantyDays } : {}),
@@ -437,6 +486,10 @@ function readDemoSales(): DemoSaleRecord[] {
           : {}),
         ...(stringValue(entry.createdAt) ? { createdAt: stringValue(entry.createdAt) } : {}),
         ...(lines ? { lines } : {}),
+        ...(stringValue(entry.status) ? { status: stringValue(entry.status) } : {}),
+        ...(stringValue(entry.cancellationReason)
+          ? { cancellationReason: stringValue(entry.cancellationReason) }
+          : {}),
       }]
     })
   } catch {
@@ -463,7 +516,7 @@ export async function listDailySales(
   if (isDemoAuthEnabled) {
     await waitForDemo()
     const sales = getDemoSalesForLocal(localId, localName)
-      .filter((sale) => dateOnly(sale.soldAt) === getTodayDate())
+      .filter((sale) => dateOnly(sale.soldAt) === getTodayDate() && !isCancelledSale(sale.status))
       .sort((left, right) => right.soldAt.localeCompare(left.soldAt))
     const income = sales.reduce((sum, sale) => sum + sale.total, 0)
     return {
@@ -481,7 +534,9 @@ export async function listDailySales(
       throw new VentasServiceError('La respuesta de ventas del día no tiene un formato válido.', 500)
     }
     return {
-      sales: data.ventas.map((sale) => mapApiSale(sale, localId, localName)),
+      sales: data.ventas
+        .map((sale) => mapApiSale(sale, localId, localName))
+        .filter((sale) => !isCancelledSale(sale.status)),
       cashSummary: mapCashSummary(data.resumen_caja),
     }
   } catch (error) {
@@ -581,6 +636,70 @@ export async function findSaleByNumber(
   }
 }
 
+export async function cancelSale(saleId: string, reason: string): Promise<void> {
+  const normalizedReason = reason.trim()
+  if (!saleId || normalizedReason.length < 5) {
+    throw new VentasServiceError(
+      'Escribe un motivo de al menos 5 caracteres.',
+      400,
+      { cancellationReason: 'Escribe un motivo de al menos 5 caracteres.' },
+    )
+  }
+
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    const sales = readDemoSales()
+    const saleIndex = sales.findIndex((sale) => sale.number === saleId)
+    if (saleIndex < 0) throw new VentasServiceError('No encontramos la venta.', 404)
+    const sale = sales[saleIndex]
+    if (isCancelledSale(sale.status ?? 'Activa')) {
+      throw new VentasServiceError('La venta ya fue anulada.', 409)
+    }
+    if (!sale.localId || !sale.lines?.length) {
+      throw new VentasServiceError('No fue posible devolver el stock de esta venta.', 500)
+    }
+
+    const products = await listProducts(sale.localId)
+    const productIdByName = new Map(
+      products.map((product) => [normalizeText(product.name), product.id]),
+    )
+    const stockLines = sale.lines.map((line) => {
+      const productId = line.productId ?? productIdByName.get(normalizeText(line.productName))
+      if (!productId) {
+        throw new VentasServiceError('No fue posible devolver el stock de esta venta.', 500)
+      }
+      return { productId, quantity: line.quantity }
+    })
+    const updatedSales = [...sales]
+    updatedSales[saleIndex] = {
+      ...sale,
+      status: 'Anulada',
+      cancellationReason: normalizedReason,
+    }
+    localStorage.setItem(salesStorageKey, JSON.stringify(updatedSales))
+    try {
+      returnDemoStockExit(sale.localId, stockLines)
+    } catch (error) {
+      localStorage.setItem(salesStorageKey, JSON.stringify(sales))
+      if (error instanceof ProductosServiceError) {
+        throw new VentasServiceError(error.message, error.status)
+      }
+      throw error
+    }
+    return
+  }
+
+  try {
+    await http.patch(
+      `/ventas/${encodeURIComponent(saleId)}/anular`,
+      { motivo: normalizedReason },
+      { mycellSkipGlobalErrorToast: true },
+    )
+  } catch (error) {
+    throw getCancellationApiError(error)
+  }
+}
+
 function validateRequest(request: SaleRequest) {
   const fields: Partial<Record<SaleField, string>> = {}
   if (!request.localId) fields.localId = 'Selecciona el local de la venta.'
@@ -630,7 +749,7 @@ export async function registerSale(
     const sales = readDemoSales()
     const result = { saleNumber: String(1051 + sales.length), total }
     const productsById = new Map(products.map((product) => [product.id, product]))
-    const lines = metadata?.lines ?? request.lines.flatMap((line) => {
+    const lines: SaleRecordLine[] = metadata?.lines ?? request.lines.flatMap((line) => {
       const product = productsById.get(line.productId)
       return product
         ? [{
@@ -654,7 +773,10 @@ export async function registerSale(
           ?? '—',
         sellerName: metadata?.sellerName ?? null,
         createdAt: new Date().toISOString(),
-        lines,
+        lines: lines.map((line, index) => ({
+          ...line,
+          productId: line.productId ?? request.lines[index]?.productId,
+        })),
       },
     ]))
     return result

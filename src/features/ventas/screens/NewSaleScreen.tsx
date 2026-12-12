@@ -291,6 +291,7 @@ export function NewSaleScreen() {
       paymentMethodName: selectedPaymentMethod?.name ?? '',
       sellerName: selectedSeller?.name ?? null,
       lines: cart.map((line) => ({
+        productId: line.product.id,
         productName: line.product.name,
         quantity: line.quantity,
         ...(line.product.warrantyDays !== undefined

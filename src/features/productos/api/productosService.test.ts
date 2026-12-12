@@ -4,6 +4,7 @@ import {
   createProduct,
   applyDemoStockEntry,
   applyDemoStockExit,
+  returnDemoStockExit,
   deleteProduct,
   deleteCategory,
   getProductCost,
@@ -108,6 +109,28 @@ describe('productos service', () => {
       },
       averageCost: 4500,
       hasMovements: true,
+    })
+  })
+
+  it('returns cancelled demo sale quantities to the original local', async () => {
+    applyDemoStockExit('demo-local-centro', [{
+      productId: 'demo-product-1',
+      quantity: 2,
+    }])
+
+    returnDemoStockExit('demo-local-centro', [{
+      productId: 'demo-product-1',
+      quantity: 2,
+    }])
+
+    const restored = (await listProducts()).find((product) => product.id === 'demo-product-1')
+    expect(restored).toMatchObject({
+      stockTotal: 42,
+      stockByLocal: {
+        'demo-local-centro': 24,
+        'demo-local-unicentro': 18,
+      },
+      averageCost: 4500,
     })
   })
 
