@@ -26,6 +26,9 @@ const WithdrawalScreen = lazy(() => import(
 const SaleSearchScreen = lazy(() => import(
   '../../features/postventa/screens/SaleSearchScreen'
 ).then((module) => ({ default: module.SaleSearchScreen })))
+const DamagedScreen = lazy(() => import(
+  '../../features/danados/screens/DamagedScreen'
+).then((module) => ({ default: module.DamagedScreen })))
 
 function SalesRoute() {
   return (
@@ -47,6 +50,14 @@ function AfterSalesRoute() {
   return (
     <Suspense fallback={<div className="inventory-loading-fallback" role="status">Cargando cambios y garantías…</div>}>
       <SaleSearchScreen />
+    </Suspense>
+  )
+}
+
+function DamagedRoute() {
+  return (
+    <Suspense fallback={<div className="inventory-loading-fallback" role="status">Cargando productos dañados…</div>}>
+      <DamagedScreen />
     </Suspense>
   )
 }
@@ -87,6 +98,7 @@ export function AppRoutes() {
             <Route path={routes.owner.modules.sales} element={<SalesRoute />} />
             <Route path={routes.owner.modules.cash} element={<CashRoute />} />
             <Route path={routes.owner.modules.afterSales} element={<AfterSalesRoute />} />
+            <Route path={routes.owner.modules.stockControl} element={<DamagedRoute />} />
             <Route
               path={routes.owner.userModules}
               element={<Navigate to={routes.owner.modules.identity} replace />}
@@ -107,6 +119,7 @@ export function AppRoutes() {
             <Route path={routes.manager.modules.sales} element={<SalesRoute />} />
             <Route path={routes.manager.modules.cash} element={<CashRoute />} />
             <Route path={routes.manager.modules.afterSales} element={<AfterSalesRoute />} />
+            <Route path={routes.manager.modules.stockControl} element={<DamagedRoute />} />
             <Route path={`${routes.manager.root}/:module`} element={<ModulePage />} />
           </Route>
         </Route>
