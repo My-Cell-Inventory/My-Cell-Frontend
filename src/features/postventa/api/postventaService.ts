@@ -1,6 +1,8 @@
+import axios from 'axios'
 import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
 import { adjustDemoStock, listProducts } from '../../productos/api/productosService'
 import type { ProductRecord } from '../../productos/types'
+import { http } from '../../../shared/services/http'
 import type {
   AfterSalesOperationRequest,
   AfterSalesRecord,
@@ -103,6 +105,79 @@ function findProduct(products: ProductRecord[], productId: string) {
   return products.find((product) => product.id === productId)
 }
 
+function getExchangeApiError(error: unknown) {
+  if (!axios.isAxiosError(error)) {
+    return new AfterSalesServiceError('No fue posible registrar el cambio. Intenta de nuevo.', 500)
+  }
+  const status = error.response?.status ?? 500
+  const data = isRecord(error.response?.data) ? error.response.data : {}
+  const fieldErrors: AfterSalesServiceError['fieldErrors'] = {}
+  const errors = Array.isArray(data.errors) ? data.errors : []
+  for (const entry of errors) {
+    if (!isRecord(entry)) continue
+    const location = Array.isArray(entry.loc) ? entry.loc : []
+    const key = location[location.length - 1]
+    if (typeof entry.msg !== 'string') continue
+    if (key === 'id_producto_entregado') fieldErrors.newProductId = entry.msg
+    if (key === 'estado_devuelto') fieldErrors.returnedCondition = entry.msg
+  }
+  const message = status === 409
+    ? 'Esta unidad ya fue reclamada.'
+    : status >= 500
+      ? 'No fue posible registrar el cambio. Intenta de nuevo.'
+      : Object.values(fieldErrors)[0]
+        ?? (typeof data.detail === 'string' ? data.detail : 'Revisa los datos del cambio.')
+  return new AfterSalesServiceError(message, status, fieldErrors)
+}
+
+async function registerExchangeWithApi(request: AfterSalesOperationRequest) {
+  const line = validateRequest(request)
+  if (!line?.productId || !request.newProductId) {
+    throw new AfterSalesServiceError(
+      'No fue posible identificar los productos para registrar el cambio.',
+      400,
+      {
+        ...(!request.newProductId ? { newProductId: 'Selecciona el producto nuevo.' } : {}),
+      },
+    )
+  }
+  const condition = request.returnedCondition === 'defective' ? 'defectuoso' : 'buen_estado'
+  try {
+    const { data } = await http.post<unknown>('/postventas', {
+      tipo: 'cambio',
+      numero_venta: request.sale.saleNumber,
+      id_producto_devuelto: line.productId,
+      id_producto_entregado: request.newProductId,
+      estado_devuelto: condition,
+    }, { mycellSkipGlobalErrorToast: true })
+    if (!isRecord(data) || typeof data.diferencia !== 'number' || !Number.isFinite(data.diferencia)) {
+      throw new AfterSalesServiceError(
+        'La respuesta del cambio no incluye una diferencia válida.',
+        500,
+      )
+    }
+    return {
+      id: `after-sales-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      type: 'Cambio' as const,
+      saleNumber: request.sale.saleNumber,
+      lineIndex: request.lineIndex,
+      localId: request.sale.localId,
+      localName: request.sale.localName,
+      recordedAt: new Date().toISOString(),
+      returnedProductName: line.productName,
+      deliveredProductName: request.newProductName ?? '',
+      detail: request.returnedCondition === 'defective'
+        ? 'Con defecto de fábrica · se registra como garantía'
+        : 'Buen estado · vuelve al stock',
+      priceDifference: data.diferencia,
+      registeredBy: request.actorName,
+    } satisfies AfterSalesRecord
+  } catch (error) {
+    if (error instanceof AfterSalesServiceError) throw error
+    throw getExchangeApiError(error)
+  }
+}
+
 export async function listAfterSalesRecords(localIds: string[]) {
   if (!isDemoAuthEnabled) {
     throw new AfterSalesServiceError(
@@ -150,8 +225,9 @@ export async function registerAfterSalesOperation(
   request: AfterSalesOperationRequest,
 ): Promise<AfterSalesRecord> {
   if (!isDemoAuthEnabled) {
+    if (request.type === 'Cambio') return registerExchangeWithApi(request)
     throw new AfterSalesServiceError(
-      'El registro de cambios y garantías no está disponible hasta configurar la API de postventa.',
+      'El registro de garantías no está disponible hasta configurar la API de postventa.',
       501,
     )
   }

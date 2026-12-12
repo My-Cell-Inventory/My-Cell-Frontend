@@ -90,14 +90,16 @@ function SaleLineCard({
   line,
   lineIndex,
   claimedQuantity,
-  actionsEnabled,
+  changeEnabled,
+  warrantyEnabled,
   onAction,
 }: {
   sale: SaleRecord
   line: SaleRecordLine
   lineIndex: number
   claimedQuantity: number
-  actionsEnabled: boolean
+  changeEnabled: boolean
+  warrantyEnabled: boolean
   onAction: (type: AfterSalesOperationType, lineIndex: number) => void
 }) {
   const expiration = warrantyExpiration(line, sale.soldAt)
@@ -106,7 +108,7 @@ function SaleLineCard({
     : undefined
   const warrantyActive = isWarrantyActive(line, sale.soldAt)
   const remainingUnits = Math.max(0, line.quantity - claimedQuantity)
-  const canClaim = actionsEnabled
+  const canClaim = (changeEnabled || warrantyEnabled)
     && !isCancelledSale(sale.status)
     && warrantyActive
     && remainingUnits > 0
@@ -148,8 +150,7 @@ function SaleLineCard({
         <button
           className="button-secondary"
           type="button"
-          disabled={!canClaim}
-          title={!actionsEnabled ? 'Registro disponible en modo demo hasta configurar la API de postventa.' : undefined}
+          disabled={!changeEnabled || !canClaim}
           onClick={() => onAction('Cambio', lineIndex)}
         >
           ⇄ Cambio
@@ -157,8 +158,8 @@ function SaleLineCard({
         <button
           className="button-secondary"
           type="button"
-          disabled={!canClaim}
-          title={!actionsEnabled ? 'Registro disponible en modo demo hasta configurar la API de postventa.' : undefined}
+          disabled={!warrantyEnabled || !canClaim}
+          title={!warrantyEnabled ? 'El registro de garantías requiere configurar su API.' : undefined}
           onClick={() => onAction('Garantía', lineIndex)}
         >
           ◈ Garantía
@@ -295,6 +296,9 @@ export function SaleSearchScreen() {
   }>({ key: '', products: [], error: '' })
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [operationError, setOperationError] = useState('')
+  const [operationFieldErrors, setOperationFieldErrors] = useState<
+    Partial<Record<'newProductId' | 'returnedCondition', string>>
+  >({})
   const [notificationError, setNotificationError] = useState('')
 
   useEffect(() => {
@@ -320,7 +324,7 @@ export function SaleSearchScreen() {
 
   useEffect(() => {
     let active = true
-    if (!operation || !isDemoAuthEnabled || !sale || saleResultLocalKey !== localKey) {
+    if (!operation || !sale || saleResultLocalKey !== localKey) {
       return () => { active = false }
     }
     const requestKey = `${localKey}:${sale.saleNumber}:${operation.lineIndex}:${operation.type}:${productReloadVersion}`
@@ -433,6 +437,7 @@ export function SaleSearchScreen() {
     if (!sale || !operation || isSubmitting) return
     setIsSubmitting(true)
     setOperationError('')
+    setOperationFieldErrors({})
     setNotificationError('')
     try {
       const record = await registerAfterSalesOperation({
@@ -440,20 +445,27 @@ export function SaleSearchScreen() {
         sale,
         lineIndex: operation.lineIndex,
         actorName: user.name,
+        ...(details.newProductId
+          ? {
+            newProductName: products.find((product) => product.id === details.newProductId)?.name,
+          }
+          : {}),
         ...details,
       })
-      try {
-        createDemoAfterSalesNotification({
-          type: record.type,
-          saleNumber: record.saleNumber,
-          localId: record.localId,
-          localName: record.localName,
-        })
-        await reloadNotifications()
-      } catch (error) {
-        setNotificationError(error instanceof Error
-          ? `La operación quedó registrada, pero no se pudo notificar al dueño: ${error.message}`
-          : 'La operación quedó registrada, pero no se pudo notificar al dueño.')
+      if (isAfterSalesDemoEnabled()) {
+        try {
+          createDemoAfterSalesNotification({
+            type: record.type,
+            saleNumber: record.saleNumber,
+            localId: record.localId,
+            localName: record.localName,
+          })
+          await reloadNotifications()
+        } catch (error) {
+          setNotificationError(error instanceof Error
+            ? `La operación quedó registrada, pero no se pudo notificar al dueño: ${error.message}`
+            : 'La operación quedó registrada, pero no se pudo notificar al dueño.')
+        }
       }
       showToast(
         operation.type === 'Cambio' ? 'Cambio registrado.' : 'Garantía registrada.',
@@ -468,9 +480,14 @@ export function SaleSearchScreen() {
       setProductReloadVersion((version) => version + 1)
       setHistoryReloadVersion((version) => version + 1)
     } catch (error) {
-      setOperationError(error instanceof AfterSalesServiceError
+      const message = error instanceof AfterSalesServiceError
         ? error.message
-        : 'No fue posible registrar el cambio o la garantía.')
+        : 'No fue posible registrar el cambio o la garantía.'
+      setOperationError(message)
+      setOperationFieldErrors(error instanceof AfterSalesServiceError ? error.fieldErrors : {})
+      if (error instanceof AfterSalesServiceError && error.status >= 500) {
+        showToast(message, 'error')
+      }
     } finally {
       setIsSubmitting(false)
     }
@@ -508,7 +525,8 @@ export function SaleSearchScreen() {
       ? 'Todos los locales'
       : selectedLocal?.name ?? 'el local seleccionado'
     : assignedLocalName
-  const actionsEnabled = isAfterSalesDemoEnabled()
+  const changeEnabled = true
+  const warrantyEnabled = isAfterSalesDemoEnabled()
 
   return (
     <section className="after-sales-screen">
@@ -587,14 +605,15 @@ export function SaleSearchScreen() {
                     line={line}
                     lineIndex={index}
                     claimedQuantity={claimedCounts.get(index) ?? line.claimedQuantity ?? 0}
-                    actionsEnabled={actionsEnabled}
+                    changeEnabled={changeEnabled}
+                    warrantyEnabled={warrantyEnabled}
                     onAction={openOperation}
                   />
                 ))}
               </div>
-              {!actionsEnabled && (
+              {!warrantyEnabled && (
                 <p className="after-sales-api-notice">
-                  Consulta conectada. El registro de cambios y garantías se habilitará al configurar su API.
+                  Cambios conectados. El registro de garantías se habilitará al configurar su API.
                 </p>
               )}
             </div>
@@ -640,6 +659,7 @@ export function SaleSearchScreen() {
           isLoadingProducts={isLoadingProducts}
           productsError={productsError}
           error={operationError}
+          fieldErrors={operationFieldErrors}
           isSubmitting={isSubmitting}
           onRetryProducts={() => setProductReloadVersion((version) => version + 1)}
           onClose={() => {

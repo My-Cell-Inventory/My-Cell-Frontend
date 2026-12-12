@@ -11,6 +11,7 @@ interface AfterSalesOperationModalProps {
   isLoadingProducts: boolean
   productsError: string
   error: string
+  fieldErrors: Partial<Record<'newProductId' | 'returnedCondition', string>>
   isSubmitting: boolean
   onRetryProducts: () => void
   onClose: () => void
@@ -38,6 +39,7 @@ export function AfterSalesOperationModal({
   isLoadingProducts,
   productsError,
   error,
+  fieldErrors,
   isSubmitting,
   onRetryProducts,
   onClose,
@@ -127,6 +129,7 @@ export function AfterSalesOperationModal({
                   id="after-sales-return-condition"
                   value={returnedCondition}
                   disabled={isSubmitting}
+                  aria-invalid={Boolean(fieldErrors.returnedCondition)}
                   onChange={(event) => {
                     if (event.target.value === 'good' || event.target.value === 'defective') {
                       setReturnedCondition(event.target.value)
@@ -143,6 +146,7 @@ export function AfterSalesOperationModal({
                   id="after-sales-new-product"
                   value={newProductId}
                   disabled={isSubmitting || isLoadingProducts || Boolean(productsError)}
+                  aria-invalid={Boolean(fieldErrors.newProductId)}
                   onChange={(event) => setNewProductId(event.target.value)}
                 >
                   <option value="">Elegir producto…</option>
@@ -152,6 +156,7 @@ export function AfterSalesOperationModal({
                     </option>
                   ))}
                 </select>
+                {fieldErrors.newProductId && <small className="form-error" role="alert">{fieldErrors.newProductId}</small>}
               </label>
               {replacement && (
                 <div className="after-sales-price-difference" aria-live="polite">
@@ -175,6 +180,7 @@ export function AfterSalesOperationModal({
                   El producto con defecto no vuelve al stock disponible y queda registrado como garantía.
                 </p>
               )}
+              {fieldErrors.returnedCondition && <p className="form-error" role="alert">{fieldErrors.returnedCondition}</p>}
             </>
           ) : (
             <>
