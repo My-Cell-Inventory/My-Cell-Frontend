@@ -11,7 +11,7 @@ interface AfterSalesOperationModalProps {
   isLoadingProducts: boolean
   productsError: string
   error: string
-  fieldErrors: Partial<Record<'newProductId' | 'returnedCondition', string>>
+  fieldErrors: Partial<Record<'newProductId' | 'returnedCondition' | 'defectDescription', string>>
   isSubmitting: boolean
   onRetryProducts: () => void
   onClose: () => void
@@ -77,7 +77,7 @@ export function AfterSalesOperationModal({
     event.preventDefault()
     if (!canSubmit) return
     onSubmit({
-      ...(newProductId ? { newProductId } : {}),
+      ...(newProductId && (type === 'Cambio' || deliverReplacement) ? { newProductId } : {}),
       ...(type === 'Cambio' ? { returnedCondition } : {}),
       ...(type === 'Garantía'
         ? { defectDescription: defectDescription.trim(), deliverReplacement }
@@ -192,9 +192,13 @@ export function AfterSalesOperationModal({
                   maxLength={500}
                   value={defectDescription}
                   disabled={isSubmitting}
+                  aria-invalid={Boolean(fieldErrors.defectDescription)}
                   onChange={(event) => setDefectDescription(event.target.value)}
                   placeholder="Ej. No enciende, no carga, falla de fábrica…"
                 />
+                {fieldErrors.defectDescription && (
+                  <small className="form-error" role="alert">{fieldErrors.defectDescription}</small>
+                )}
               </label>
               <label className="after-sales-replacement-toggle">
                 <input
@@ -204,10 +208,30 @@ export function AfterSalesOperationModal({
                   onChange={(event) => setDeliverReplacement(event.target.checked)}
                 />
                 <span>
-                  <strong>Entregar reemplazo ({line.productName})</strong>
+                  <strong>Entregar un producto de reemplazo</strong>
                   <small>Sale del stock sin generar ingreso.</small>
                 </span>
               </label>
+              {deliverReplacement && (
+                <label className="users-form-field" htmlFor="after-sales-warranty-replacement">
+                  Producto de reemplazo
+                  <select
+                    id="after-sales-warranty-replacement"
+                    value={newProductId}
+                    disabled={isSubmitting || isLoadingProducts || Boolean(productsError)}
+                    aria-invalid={Boolean(fieldErrors.newProductId)}
+                    onChange={(event) => setNewProductId(event.target.value)}
+                  >
+                    <option value="">Elegir producto…</option>
+                    {availableProducts.map((product) => (
+                      <option key={product.id} value={product.id}>
+                        {product.name}
+                      </option>
+                    ))}
+                  </select>
+                  {fieldErrors.newProductId && <small className="form-error" role="alert">{fieldErrors.newProductId}</small>}
+                </label>
+              )}
               <p className="after-sales-modal-note">
                 El producto pasa a garantía. El reclamo al proveedor se gestiona fuera del sistema.
               </p>
