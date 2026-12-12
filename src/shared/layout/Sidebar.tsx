@@ -5,6 +5,7 @@ import { routes } from '../constants/routes'
 import { EmptyState } from './EmptyState'
 import { NavItem } from './NavItem'
 import { getNavigationItems } from './navigationConfig'
+import { useNotifications } from '../notifications/useNotifications'
 
 interface SidebarProps {
   user: AuthUser
@@ -16,6 +17,7 @@ interface SidebarProps {
 
 export function Sidebar({ user, isCollapsed, isLoggingOut, onLogout, onNavigate }: SidebarProps) {
   const items = getNavigationItems(user)
+  const { unreadCount } = useNotifications()
   const location = useLocation()
   const homePath = user.role === 'ENCARGADO' ? routes.manager.root : routes.owner.root
   const sectionName = user.role === 'ENCARGADO'
@@ -62,7 +64,12 @@ export function Sidebar({ user, isCollapsed, isLoggingOut, onLogout, onNavigate 
         </NavLink>
         {items.length > 0
           ? items.map((item) => (
-            <NavItem key={item.key} item={item} onNavigate={onNavigate} />
+            <NavItem
+              key={item.key}
+              item={item}
+              onNavigate={onNavigate}
+              badgeCount={item.key === 'audit' ? unreadCount : 0}
+            />
           ))
           : <EmptyState message="No tienes módulos habilitados" />}
       </nav>
