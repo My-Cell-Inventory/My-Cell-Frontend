@@ -17,6 +17,17 @@ import { ManagerCatalogScreen } from '../../features/productos/screens/ManagerCa
 const ManualEntryScreen = lazy(() => import(
   '../../features/inventario/screens/ManualEntryScreen'
 ).then((module) => ({ default: module.ManualEntryScreen })))
+const NewSaleScreen = lazy(() => import(
+  '../../features/ventas/screens/NewSaleScreen'
+).then((module) => ({ default: module.NewSaleScreen })))
+
+function SalesRoute() {
+  return (
+    <Suspense fallback={<div className="inventory-loading-fallback" role="status">Cargando ventas…</div>}>
+      <NewSaleScreen />
+    </Suspense>
+  )
+}
 
 const ownerRoles: readonly AuthRole[] = ['DUEÑO_PRINCIPAL', 'DUEÑO_SECUNDARIO']
 const managerRoles: readonly AuthRole[] = ['ENCARGADO']
@@ -51,6 +62,7 @@ export function AppRoutes() {
                 </Suspense>
               )}
             />
+            <Route path={routes.owner.modules.sales} element={<SalesRoute />} />
             <Route
               path={routes.owner.userModules}
               element={<Navigate to={routes.owner.modules.identity} replace />}
@@ -68,6 +80,7 @@ export function AppRoutes() {
               path={routes.manager.modules.catalog}
               element={<ManagerCatalogScreen />}
             />
+            <Route path={routes.manager.modules.sales} element={<SalesRoute />} />
             <Route path={`${routes.manager.root}/:module`} element={<ModulePage />} />
           </Route>
         </Route>
