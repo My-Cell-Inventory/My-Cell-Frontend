@@ -14,7 +14,8 @@ export function useSalesHistory(
     key: string
     sales: SaleRecord[]
     error: string
-  }>({ key: '', sales: [], error: '' })
+    errorStatus: number | null
+  }>({ key: '', sales: [], error: '', errorStatus: null })
 
   useEffect(() => {
     let active = true
@@ -33,6 +34,7 @@ export function useSalesHistory(
               right.soldAt.localeCompare(left.soldAt)
             )),
             error: '',
+            errorStatus: null,
           })
         }
       })
@@ -44,6 +46,9 @@ export function useSalesHistory(
           error: requestError instanceof VentasServiceError
             ? requestError.message
             : 'No fue posible consultar el historial de ventas.',
+          errorStatus: requestError instanceof VentasServiceError
+            ? requestError.status
+            : 500,
         })
       })
 
@@ -62,6 +67,7 @@ export function useSalesHistory(
     sales: isCurrentResult ? result.sales : [],
     isLoading: hasQuery && !isCurrentResult,
     error: isCurrentResult ? result.error : '',
+    errorStatus: isCurrentResult ? result.errorStatus : null,
     reload,
   }
 }

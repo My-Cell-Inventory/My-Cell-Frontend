@@ -271,6 +271,26 @@ describe('ventas service', () => {
     })
   })
 
+  it('preserves invalid-date and server errors from the range query', async () => {
+    vi.mocked(http.get).mockRejectedValueOnce(apiError(400, {
+      detail: 'El rango de fechas no es válido.',
+    }) as never)
+    await expect(listSalesByDateRange('local-1', '2026-12-12', '2026-12-05'))
+      .rejects.toMatchObject({
+        status: 400,
+        message: 'El rango de fechas no es válido.',
+      })
+
+    vi.mocked(http.get).mockRejectedValueOnce(apiError(500, {
+      message: 'Sensitive backend detail',
+    }) as never)
+    await expect(listSalesByDateRange('local-1', '2026-12-05', '2026-12-12'))
+      .rejects.toMatchObject({
+        status: 500,
+        message: 'No fue posible consultar el historial de ventas. Intenta de nuevo.',
+      })
+  })
+
   it('preserves the cancellation reason in owner history records', async () => {
     vi.mocked(http.get).mockResolvedValue({
       data: [{
