@@ -12,6 +12,7 @@ import { UsersPermissionsScreen } from '../../features/users/screens/UsersPermis
 import { AuditLogScreen } from '../../features/audit/screens/AuditLogScreen'
 import { LocalesListScreen } from '../../features/locales/screens/LocalesListScreen'
 import { ProductsScreen } from '../../features/productos/screens/ProductsScreen'
+import { ManagerCatalogScreen } from '../../features/productos/screens/ManagerCatalogScreen'
 
 const ManualEntryScreen = lazy(() => import(
   '../../features/inventario/screens/ManualEntryScreen'
@@ -65,7 +66,7 @@ export function AppRoutes() {
           <Route element={<ProtectedRoute allowedRoles={managerRoles} requireModule />} >
             <Route
               path={routes.manager.modules.catalog}
-              element={<ProductsScreen />}
+              element={<ManagerCatalogScreen />}
             />
             <Route path={`${routes.manager.root}/:module`} element={<ModulePage />} />
           </Route>

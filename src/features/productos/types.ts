@@ -23,6 +23,12 @@ export interface ProductRecord {
   hasMovements: boolean
 }
 
+export interface CatalogProduct {
+  id: string
+  name: string
+  salePrice: number
+}
+
 export interface ProductFormValues {
   name: string
   categoryId: string
