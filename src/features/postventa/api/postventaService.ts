@@ -1,0 +1,263 @@
+import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
+import { adjustDemoStock, listProducts } from '../../productos/api/productosService'
+import type { ProductRecord } from '../../productos/types'
+import type {
+  AfterSalesOperationRequest,
+  AfterSalesRecord,
+} from '../types'
+import { AfterSalesServiceError } from '../types'
+
+const afterSalesStorageKey = 'mycell_demo_after_sales'
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function isAfterSalesRecord(value: unknown): value is AfterSalesRecord {
+  if (!isRecord(value)) return false
+  return typeof value.id === 'string'
+    && (value.type === 'Cambio' || value.type === 'Garantía')
+    && typeof value.saleNumber === 'string'
+    && typeof value.lineIndex === 'number'
+    && typeof value.localId === 'string'
+    && typeof value.localName === 'string'
+    && typeof value.recordedAt === 'string'
+    && typeof value.returnedProductName === 'string'
+    && typeof value.deliveredProductName === 'string'
+    && typeof value.detail === 'string'
+    && typeof value.priceDifference === 'number'
+    && typeof value.registeredBy === 'string'
+}
+
+function getDemoInitialRecords(): AfterSalesRecord[] {
+  const today = currentBogotaDate()
+  return [{
+    id: 'after-sales-demo-1012',
+    type: 'Garantía',
+    saleNumber: '1012',
+    lineIndex: 0,
+    localId: 'demo-local-centro',
+    localName: 'Local Centro',
+    recordedAt: `${addDays(today, -5)}T16:00:00-05:00`,
+    returnedProductName: 'Audífonos Bluetooth TWS Pro',
+    deliveredProductName: 'Audífonos Bluetooth TWS Pro',
+    detail: 'Defecto: no carga el estuche',
+    priceDifference: 0,
+    registeredBy: 'Laura Gómez',
+  }]
+}
+
+function readAfterSalesRecords(): AfterSalesRecord[] {
+  try {
+    const raw = localStorage.getItem(afterSalesStorageKey)
+    if (!raw) return isDemoAuthEnabled ? getDemoInitialRecords() : []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed) || !parsed.every(isAfterSalesRecord)) {
+      throw new AfterSalesServiceError('El historial de cambios y garantías no tiene un formato válido.', 500)
+    }
+    return parsed
+  } catch (error) {
+    if (error instanceof AfterSalesServiceError) throw error
+    throw new AfterSalesServiceError('No fue posible leer el historial de cambios y garantías.', 500)
+  }
+}
+
+function toBogotaDate(value: string) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Bogota',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date)
+  const part = (type: Intl.DateTimeFormatPartTypes) => (
+    parts.find((entry) => entry.type === type)?.value ?? ''
+  )
+  return `${part('year')}-${part('month')}-${part('day')}`
+}
+
+function currentBogotaDate() {
+  return toBogotaDate(new Date().toISOString())
+}
+
+function addDays(value: string, days: number) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return ''
+  const [year, month, day] = value.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10)
+}
+
+function isWarrantyActive(
+  line: AfterSalesOperationRequest['sale']['lines'][number],
+  soldAt: string,
+) {
+  if (line.warrantyCurrent !== undefined) return line.warrantyCurrent
+  const expiration = line.warrantyExpiresAt
+    ?? (line.warrantyDays !== undefined
+      ? addDays(toBogotaDate(soldAt), line.warrantyDays)
+      : '')
+  return Boolean(expiration && expiration >= currentBogotaDate())
+}
+
+function findProduct(products: ProductRecord[], productId: string) {
+  return products.find((product) => product.id === productId)
+}
+
+export async function listAfterSalesRecords(localIds: string[]) {
+  if (!isDemoAuthEnabled) {
+    throw new AfterSalesServiceError(
+      'El historial de cambios y garantías estará disponible cuando se configure la API de postventa.',
+      501,
+    )
+  }
+  const allowedLocals = new Set(localIds)
+  return readAfterSalesRecords()
+    .filter((record) => allowedLocals.has(record.localId))
+    .sort((left, right) => right.recordedAt.localeCompare(left.recordedAt))
+}
+
+export function getDemoClaimedUnits(saleNumber: string, lineIndex: number) {
+  if (!isDemoAuthEnabled) return 0
+  return readAfterSalesRecords().filter((record) => (
+    record.saleNumber === saleNumber && record.lineIndex === lineIndex
+  )).length
+}
+
+function validateRequest(request: AfterSalesOperationRequest) {
+  const line = request.sale.lines[request.lineIndex]
+  if (!line || request.lineIndex < 0 || !request.sale.localId) {
+    throw new AfterSalesServiceError('No fue posible identificar el producto de la venta.', 400)
+  }
+  if (!line.warrantyDays && !line.warrantyExpiresAt && line.warrantyCurrent !== true) {
+    throw new AfterSalesServiceError('Este producto no tiene un plazo de garantía registrado.', 400)
+  }
+  if (!isWarrantyActive(line, request.sale.soldAt)) {
+    throw new AfterSalesServiceError('El plazo de garantía de este producto ya venció.', 410)
+  }
+  if (request.type === 'Garantía' && (request.defectDescription?.trim().length ?? 0) < 4) {
+    throw new AfterSalesServiceError('Describe el defecto con al menos 4 caracteres.', 400)
+  }
+  if (request.type === 'Cambio' && !request.newProductId) {
+    throw new AfterSalesServiceError('Elige el producto nuevo.', 400)
+  }
+  if (request.type === 'Garantía' && request.deliverReplacement && !request.newProductId) {
+    throw new AfterSalesServiceError('Selecciona el producto de reemplazo.', 400)
+  }
+  return line
+}
+
+export async function registerAfterSalesOperation(
+  request: AfterSalesOperationRequest,
+): Promise<AfterSalesRecord> {
+  if (!isDemoAuthEnabled) {
+    throw new AfterSalesServiceError(
+      'El registro de cambios y garantías no está disponible hasta configurar la API de postventa.',
+      501,
+    )
+  }
+  const line = validateRequest(request)
+  const previousRecords = readAfterSalesRecords()
+  const claimed = previousRecords.filter((record) => (
+    record.saleNumber === request.sale.saleNumber && record.lineIndex === request.lineIndex
+  )).length + (line.claimedQuantity ?? 0)
+  if (claimed >= line.quantity) {
+    throw new AfterSalesServiceError('Esta unidad ya fue reclamada.', 409)
+  }
+
+  const products = await listProducts(request.sale.localId)
+  const originalProduct = line.productId
+    ? findProduct(products, line.productId)
+    : products.find((product) => product.name === line.productName)
+  if (!originalProduct) {
+    throw new AfterSalesServiceError('No encontramos el producto original para actualizar el inventario.', 404)
+  }
+  const replacementId = request.type === 'Garantía' && !request.deliverReplacement
+    ? undefined
+    : request.newProductId
+  const replacement = replacementId ? findProduct(products, replacementId) : undefined
+  if (replacementId && (!replacement || replacement.salePrice === null || replacement.status !== 'active')) {
+    throw new AfterSalesServiceError('El producto seleccionado no está disponible.', 400)
+  }
+
+  const soldUnitPrice = line.unitPrice ?? originalProduct.salePrice
+  if (soldUnitPrice === null) {
+    throw new AfterSalesServiceError('La venta no tiene un precio unitario para calcular la diferencia.', 500)
+  }
+  const difference = request.type === 'Cambio' && replacement
+    ? (replacement.salePrice ?? 0) - soldUnitPrice
+    : 0
+  const stockAdjustments: Array<{ productId: string; quantityDelta: number }> = []
+  if (replacement) stockAdjustments.push({ productId: replacement.id, quantityDelta: -1 })
+  if (request.type === 'Cambio' && request.returnedCondition === 'good') {
+    stockAdjustments.push({ productId: originalProduct.id, quantityDelta: 1 })
+  }
+
+  const record: AfterSalesRecord = {
+    id: `after-sales-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    type: request.type,
+    saleNumber: request.sale.saleNumber,
+    lineIndex: request.lineIndex,
+    localId: request.sale.localId,
+    localName: request.sale.localName,
+    recordedAt: new Date().toISOString(),
+    returnedProductName: line.productName,
+    deliveredProductName: replacement?.name ?? '',
+    detail: request.type === 'Cambio'
+      ? request.returnedCondition === 'defective'
+        ? 'Con defecto de fábrica · se registra como garantía'
+        : 'Buen estado · vuelve al stock'
+      : `Defecto: ${request.defectDescription?.trim() ?? ''}`,
+    priceDifference: difference,
+    registeredBy: request.actorName,
+  }
+
+  const updatedRecords = [record, ...previousRecords]
+  try {
+    localStorage.setItem(afterSalesStorageKey, JSON.stringify(updatedRecords))
+    adjustDemoStock(request.sale.localId, stockAdjustments)
+  } catch (error) {
+    localStorage.setItem(afterSalesStorageKey, JSON.stringify(previousRecords))
+    if (error instanceof AfterSalesServiceError) throw error
+    throw new AfterSalesServiceError(
+      error instanceof Error ? error.message : 'No fue posible registrar el cambio o garantía.',
+      500,
+    )
+  }
+  return record
+}
+
+export function getAfterSalesCashMovements(localId: string, date: string) {
+  if (!isDemoAuthEnabled) return []
+  return readAfterSalesRecords()
+    .filter((record) => (
+      record.localId === localId
+      && toBogotaDate(record.recordedAt) === date
+      && record.type === 'Cambio'
+      && record.priceDifference !== 0
+    ))
+    .map((record) => ({
+      id: record.id,
+      recordedAt: record.recordedAt,
+      direction: record.priceDifference > 0 ? 'income' as const : 'expense' as const,
+      concept: `Diferencia por cambio · venta #${record.saleNumber}`,
+      paymentMethodName: 'Efectivo',
+      amount: Math.abs(record.priceDifference),
+    }))
+}
+
+export function getAfterSalesClaimCounts(saleNumber: string) {
+  if (!isDemoAuthEnabled) return new Map<number, number>()
+  const counts = new Map<number, number>()
+  readAfterSalesRecords()
+    .filter((record) => record.saleNumber === saleNumber)
+    .forEach((record) => {
+      counts.set(record.lineIndex, (counts.get(record.lineIndex) ?? 0) + 1)
+    })
+  return counts
+}
+
+export function isAfterSalesDemoEnabled() {
+  return isDemoAuthEnabled
+}
+
+export { AfterSalesServiceError }

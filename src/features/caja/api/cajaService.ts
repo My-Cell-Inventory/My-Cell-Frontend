@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
 import { listDailySales } from '../../ventas/api/ventasService'
+import { getAfterSalesCashMovements } from '../../postventa/api/postventaService'
 import { http } from '../../../shared/services/http'
 import type {
   CashDashboard,
@@ -242,7 +243,11 @@ export async function listCashDashboard(
       .filter((movement) => (
         movement.localId === localId && dateOnly(movement.recordedAt) === today
       ))
-    return summarizeCashDashboard([...mapDemoSales(sales), ...withdrawals])
+    return summarizeCashDashboard([
+      ...mapDemoSales(sales),
+      ...withdrawals,
+      ...getAfterSalesCashMovements(localId, today),
+    ])
   }
 
   try {

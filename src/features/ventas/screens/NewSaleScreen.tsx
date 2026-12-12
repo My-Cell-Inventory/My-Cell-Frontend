@@ -294,6 +294,7 @@ export function NewSaleScreen() {
         productId: line.product.id,
         productName: line.product.name,
         quantity: line.quantity,
+        unitPrice: line.product.salePrice,
         ...(line.product.warrantyDays !== undefined
           ? { warrantyDays: line.product.warrantyDays }
           : {}),

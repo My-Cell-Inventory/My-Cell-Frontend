@@ -161,6 +161,31 @@ export async function listNotifications(): Promise<NotificationRecord[]> {
   }
 }
 
+export function createDemoAfterSalesNotification(input: {
+  type: 'Cambio' | 'Garantía'
+  saleNumber: string
+  localId: string
+  localName: string
+}): NotificationRecord {
+  if (!isDemoAuthEnabled) {
+    throw new NotificationsServiceError(
+      'Las notificaciones de postventa requieren configurar la API.',
+      501,
+    )
+  }
+  const notification: NotificationRecord = {
+    id: `notification-after-sales-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    type: input.type === 'Cambio' ? 'cambio' : 'garantia',
+    message: `${input.type === 'Cambio' ? 'Cambio registrado' : 'Garantía registrada'} en venta #${input.saleNumber} (${input.localName})`,
+    createdAt: new Date().toISOString(),
+    read: false,
+    store: input.localName,
+    storeId: input.localId,
+  }
+  writeDemoNotifications([notification, ...readDemoNotifications()])
+  return notification
+}
+
 export async function markNotificationAsRead(id: string): Promise<void> {
   if (isDemoAuthEnabled) {
     const notifications = readDemoNotifications()

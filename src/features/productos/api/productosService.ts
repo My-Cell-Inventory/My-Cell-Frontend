@@ -250,6 +250,52 @@ export function returnDemoStockExit(
   }))
 }
 
+export function adjustDemoStock(
+  localId: string,
+  adjustments: Array<{ productId: string; quantityDelta: number }>,
+) {
+  const products = readProducts()
+  const deltaByProduct = new Map<string, number>()
+
+  adjustments.forEach(({ productId, quantityDelta }) => {
+    if (!Number.isInteger(quantityDelta)) {
+      throw new ProductosServiceError('La cantidad del ajuste de stock no es válida.', 400)
+    }
+    deltaByProduct.set(productId, (deltaByProduct.get(productId) ?? 0) + quantityDelta)
+  })
+
+  for (const [productId, delta] of deltaByProduct) {
+    const product = products.find((candidate) => candidate.id === productId)
+    const localStock = product?.stockByLocal?.[localId] ?? 0
+    if (!product || !localId) {
+      throw new ProductosServiceError('No fue posible actualizar el stock del producto.', 400)
+    }
+    if (delta < 0 && (
+      product.status !== 'active'
+      || product.salePrice === null
+      || localStock + delta < 0
+      || product.stockTotal + delta < 0
+    )) {
+      throw new ProductosServiceError('No hay unidades disponibles en este local.', 422)
+    }
+  }
+
+  writeProducts(products.map((product) => {
+    const delta = deltaByProduct.get(product.id)
+    if (!delta) return product
+    const localStock = product.stockByLocal?.[localId] ?? 0
+    return {
+      ...product,
+      stockTotal: product.stockTotal + delta,
+      stockByLocal: {
+        ...product.stockByLocal,
+        [localId]: localStock + delta,
+      },
+      hasMovements: true,
+    }
+  }))
+}
+
 export function reverseDemoStockEntry(
   localId: string,
   lines: Array<{ productId: string; quantity: number; unitCost: number }>,

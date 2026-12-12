@@ -132,6 +132,19 @@ function mapApiSaleLine(value: unknown): SaleRecordLine {
     'warrantyDays',
   )) ?? numberValue(firstValue(warrantyRecord, 'dias', 'dias_garantia', 'days'))
     ?? numberValue(firstValue(productRecord, 'dias_garantia', 'warrantyDays'))
+  const unitPrice = numberValue(firstValue(
+    value,
+    'precio_unitario',
+    'precio_venta',
+    'unitPrice',
+  )) ?? numberValue(firstValue(productRecord, 'precio_venta', 'salePrice'))
+  const claimedQuantity = numberValue(firstValue(
+    value,
+    'unidades_reclamadas',
+    'claimedQuantity',
+    'claimed_units',
+  ))
+  const hasBeenClaimed = firstValue(value, 'reclamado', 'claimed') === true
   const warrantyExpiresAt = stringValue(firstValue(
     value,
     'fecha_vencimiento_garantia',
@@ -158,6 +171,10 @@ function mapApiSaleLine(value: unknown): SaleRecordLine {
     ...(productId ? { productId } : {}),
     productName: name,
     quantity,
+    ...(unitPrice !== undefined ? { unitPrice } : {}),
+    ...((claimedQuantity !== undefined || hasBeenClaimed)
+      ? { claimedQuantity: claimedQuantity ?? quantity }
+      : {}),
     ...(warrantyDays !== undefined ? { warrantyDays } : {}),
     ...(warrantyExpiresAt ? { warrantyExpiresAt } : {}),
     ...(warrantyCurrent !== undefined ? { warrantyCurrent } : {}),
@@ -279,6 +296,88 @@ function dateOnly(value: string) {
     parts.find((value) => value.type === type)?.value ?? ''
   )
   return `${part('year')}-${part('month')}-${part('day')}`
+}
+
+function addDays(value: string, days: number) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return ''
+  const [year, month, day] = value.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10)
+}
+
+function getAfterSalesDemoSale(saleNumber: string, localId: string, localName: string) {
+  if (localId !== 'demo-local-centro') return undefined
+
+  const today = getTodayDate()
+  const demoSales: Record<string, DemoSaleRecord> = {
+    '1048': {
+      number: '1048',
+      total: 40000,
+      localId,
+      localName,
+      paymentMethodName: 'Efectivo',
+      sellerName: 'Kevin Arango',
+      createdAt: `${today}T14:58:00-05:00`,
+      lines: [
+        {
+          productId: 'demo-product-1',
+          productName: 'Funda iPhone 14 negra',
+          quantity: 2,
+          unitPrice: 12000,
+          warrantyDays: 30,
+        },
+        {
+          productId: 'demo-product-3',
+          productName: 'Vidrio templado iPhone 13',
+          quantity: 2,
+          unitPrice: 8000,
+          warrantyDays: 15,
+        },
+      ],
+    },
+    '1012': {
+      number: '1012',
+      total: 73000,
+      localId,
+      localName,
+      paymentMethodName: 'Efectivo',
+      sellerName: 'Laura Gómez',
+      createdAt: `${addDays(today, -20)}T16:40:00-05:00`,
+      lines: [
+        {
+          productId: 'demo-product-7',
+          productName: 'Audífonos Bluetooth TWS Pro',
+          quantity: 1,
+          unitPrice: 65000,
+          warrantyDays: 180,
+        },
+        {
+          productId: 'demo-product-3',
+          productName: 'Vidrio templado iPhone 13',
+          quantity: 1,
+          unitPrice: 8000,
+          warrantyDays: 15,
+        },
+      ],
+    },
+    '987': {
+      number: '987',
+      total: 12000,
+      localId,
+      localName,
+      paymentMethodName: 'Efectivo',
+      sellerName: 'Kevin Arango',
+      createdAt: `${addDays(today, -60)}T11:30:00-05:00`,
+      lines: [{
+        productId: 'demo-product-1',
+        productName: 'Funda iPhone 14 negra',
+        quantity: 1,
+        unitPrice: 12000,
+        warrantyDays: 30,
+      }],
+    },
+  }
+  const sale = demoSales[saleNumber]
+  return sale ? mapDemoSale(sale, localId, localName) : undefined
 }
 
 function mapDemoSale(
@@ -457,6 +556,8 @@ function readDemoSales(): DemoSaleRecord[] {
           const productName = stringValue(line.productName)
           const quantity = numberValue(line.quantity)
           if (!productName || quantity === undefined || quantity < 1) return []
+          const unitPrice = numberValue(line.unitPrice)
+          const claimedQuantity = numberValue(line.claimedQuantity)
           const warrantyDays = numberValue(line.warrantyDays)
           const warrantyExpiresAt = stringValue(line.warrantyExpiresAt)
           const productId = stringValue(line.productId)
@@ -467,6 +568,8 @@ function readDemoSales(): DemoSaleRecord[] {
             ...(productId ? { productId } : {}),
             productName,
             quantity,
+            ...(unitPrice !== undefined ? { unitPrice } : {}),
+            ...(claimedQuantity !== undefined ? { claimedQuantity } : {}),
             ...(warrantyDays !== undefined ? { warrantyDays } : {}),
             ...(warrantyExpiresAt ? { warrantyExpiresAt } : {}),
             ...(warrantyCurrent !== undefined ? { warrantyCurrent } : {}),
@@ -636,6 +739,53 @@ export async function findSaleByNumber(
   }
 }
 
+export async function findSaleForAfterSales(
+  saleNumber: string,
+  localId: string,
+  localName = '',
+): Promise<SaleRecord> {
+  if (!saleNumber || !localId) {
+    throw new VentasServiceError('Ingresa el número de venta.', 400)
+  }
+  if (isDemoAuthEnabled) {
+    await waitForDemo()
+    const sale = getDemoSalesForLocal(localId, localName)
+      .find((record) => record.saleNumber === saleNumber)
+    if (sale) return sale
+    const exampleSale = getAfterSalesDemoSale(saleNumber, localId, localName)
+    if (exampleSale) return exampleSale
+    throw new VentasServiceError('Venta no encontrada.', 404)
+  }
+
+  try {
+    const { data } = await http.get<unknown>(`/ventas/${encodeURIComponent(saleNumber)}`, {
+      params: { local: localId },
+      mycellSkipGlobalErrorToast: true,
+    })
+    const result = isRecord(data) && isRecord(data.venta) ? data.venta : data
+    return mapApiSale(result, localId, localName)
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      throw new VentasServiceError('Venta no encontrada.', 404)
+    }
+    if (axios.isAxiosError(error) && error.response?.status === 410) {
+      const data = error.response.data
+      const result = isRecord(data) && isRecord(data.venta) ? data.venta : data
+      try {
+        const sale = mapApiSale(result, localId, localName)
+        return {
+          ...sale,
+          lines: sale.lines.map((line) => ({ ...line, warrantyCurrent: false })),
+        }
+      } catch {
+        throw new VentasServiceError('La garantía de esta venta está vencida.', 410)
+      }
+    }
+    if (error instanceof VentasServiceError) throw error
+    throw getApiError(error, 'No fue posible buscar la venta. Intenta de nuevo.')
+  }
+}
+
 export async function cancelSale(saleId: string, reason: string): Promise<void> {
   const normalizedReason = reason.trim()
   if (!saleId || normalizedReason.length < 5) {
@@ -753,8 +903,10 @@ export async function registerSale(
       const product = productsById.get(line.productId)
       return product
         ? [{
+          productId: line.productId,
           productName: product.name,
           quantity: line.quantity,
+          ...(product.salePrice !== null ? { unitPrice: product.salePrice } : {}),
           ...(product.warrantyDays !== undefined
             ? { warrantyDays: product.warrantyDays }
             : {}),
@@ -776,6 +928,7 @@ export async function registerSale(
         lines: lines.map((line, index) => ({
           ...line,
           productId: line.productId ?? request.lines[index]?.productId,
+          unitPrice: line.unitPrice ?? priceById.get(request.lines[index]?.productId ?? ''),
         })),
       },
     ]))
