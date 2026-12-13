@@ -13,6 +13,8 @@ import {
   PhysicalInventoryServiceError,
   type PhysicalInventoryField,
   type PhysicalInventoryLine,
+  type PhysicalInventoryManagerResult,
+  type PhysicalInventoryReminder,
   type PhysicalInventoryRecord,
   type PhysicalInventoryRequest,
   type PhysicalInventoryResultType,
@@ -41,6 +43,19 @@ function currentDateInBogota() {
 function dateDaysBefore(value: string, days: number) {
   const [year, month, day] = value.split('-').map(Number)
   return new Date(Date.UTC(year, month - 1, day - days)).toISOString().slice(0, 10)
+}
+
+function dateDaysAfter(value: string, days: number) {
+  const [year, month, day] = value.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10)
+}
+
+function daysBetween(from: string, to: string) {
+  const [fromYear, fromMonth, fromDay] = from.split('-').map(Number)
+  const [toYear, toMonth, toDay] = to.split('-').map(Number)
+  const fromDate = Date.UTC(fromYear, fromMonth - 1, fromDay)
+  const toDate = Date.UTC(toYear, toMonth - 1, toDay)
+  return Math.round((toDate - fromDate) / 86_400_000)
 }
 
 function getDemoInitialRecords(): PhysicalInventoryRecord[] {
@@ -450,6 +465,157 @@ export async function listPhysicalInventoryRecords(
   } catch (error) {
     if (error instanceof PhysicalInventoryServiceError) throw error
     throw mapApiError(error, 'No fue posible cargar el historial de inventarios físicos.')
+  }
+}
+
+function mapApiManagerResult(value: unknown): PhysicalInventoryManagerResult | null {
+  if (value === null || (Array.isArray(value) && value.length === 0)) return null
+  if (!isRecord(value)) {
+    throw new PhysicalInventoryServiceError('El resultado del inventario no tiene un formato válido.')
+  }
+
+  const finalAmount = nonNegativeNumber(value.monto_resultante ?? value.monto_final)
+  const resultType = mapApiResultType(value.sentido ?? value.tipo_resultado)
+  const observation = value.observacion
+  const rawDate = value.fecha ?? value.fecha_inventario
+  const date = typeof rawDate === 'string' && Number.isFinite(Date.parse(rawDate))
+    ? rawDate.slice(0, 10)
+    : undefined
+  const rawShortages = value.productos_faltantes ?? value.faltantes
+  const rawSurpluses = value.productos_sobrantes ?? value.sobrantes
+  const shortageProducts = rawShortages === undefined ? undefined : nonNegativeNumber(rawShortages)
+  const surplusProducts = rawSurpluses === undefined ? undefined : nonNegativeNumber(rawSurpluses)
+
+  if (
+    finalAmount === undefined
+    || !resultType
+    || (observation !== undefined && typeof observation !== 'string')
+    || (rawShortages !== undefined && (!Number.isInteger(shortageProducts) || shortageProducts === undefined))
+    || (rawSurpluses !== undefined && (!Number.isInteger(surplusProducts) || surplusProducts === undefined))
+  ) {
+    throw new PhysicalInventoryServiceError('El resultado del inventario tiene datos incompletos.')
+  }
+
+  return {
+    ...(date ? { date } : {}),
+    finalAmount,
+    resultType,
+    observation: typeof observation === 'string' ? observation : '',
+    ...(shortageProducts !== undefined ? { shortageProducts } : {}),
+    ...(surplusProducts !== undefined ? { surplusProducts } : {}),
+  }
+}
+
+function mapApiInventoryReminder(value: unknown): PhysicalInventoryReminder {
+  if (!isRecord(value)) {
+    throw new PhysicalInventoryServiceError('Un recordatorio de inventario no tiene un formato válido.')
+  }
+
+  const local = isRecord(value.local) ? value.local : {}
+  const localName = typeof value.local === 'string'
+    ? value.local.trim()
+    : typeof value.nombre_local === 'string'
+      ? value.nombre_local.trim()
+      : typeof local.nombre === 'string'
+        ? local.nombre.trim()
+        : typeof local.name === 'string'
+          ? local.name.trim()
+          : ''
+  const rawLocalId = value.id_local ?? value.local_id ?? local.id
+  const nextInventoryDate = value.proximo_inventario
+  const daysRemaining = value.dias_restantes
+
+  if (
+    !localName
+    || typeof nextInventoryDate !== 'string'
+    || !Number.isFinite(Date.parse(nextInventoryDate))
+    || typeof daysRemaining !== 'number'
+    || !Number.isInteger(daysRemaining)
+  ) {
+    throw new PhysicalInventoryServiceError('El recordatorio de inventario tiene datos incompletos.')
+  }
+
+  return {
+    localId: typeof rawLocalId === 'string' || typeof rawLocalId === 'number'
+      ? String(rawLocalId)
+      : localName,
+    localName,
+    nextInventoryDate: nextInventoryDate.slice(0, 10),
+    daysRemaining,
+  }
+}
+
+export async function listUpcomingPhysicalInventoryReminders(): Promise<PhysicalInventoryReminder[]> {
+  if (isDemoAuthEnabled) {
+    const records = await listPhysicalInventoryRecords()
+    const latestByLocal = new Map<string, PhysicalInventoryRecord>()
+    for (const record of records) {
+      const current = latestByLocal.get(record.localId)
+      if (!current || record.date > current.date) latestByLocal.set(record.localId, record)
+    }
+
+    const today = currentDateInBogota()
+    return [...latestByLocal.values()]
+      .map((record) => {
+        const nextInventoryDate = dateDaysAfter(record.date, 180)
+        return {
+          localId: record.localId,
+          localName: record.localName,
+          nextInventoryDate,
+          daysRemaining: daysBetween(today, nextInventoryDate),
+        }
+      })
+      .sort((left, right) => left.daysRemaining - right.daysRemaining)
+  }
+
+  try {
+    const { data } = await http.get<unknown>('/inventarios-fisicos/proximos', {
+      mycellSkipGlobalErrorToast: true,
+    })
+    if (!Array.isArray(data)) {
+      throw new PhysicalInventoryServiceError('La respuesta de próximos inventarios no tiene un formato válido.')
+    }
+    return data
+      .map(mapApiInventoryReminder)
+      .sort((left, right) => left.daysRemaining - right.daysRemaining)
+  } catch (error) {
+    if (error instanceof PhysicalInventoryServiceError) throw error
+    throw mapApiError(error, 'No fue posible cargar los próximos inventarios.')
+  }
+}
+
+export async function getManagerPhysicalInventoryResult(
+  localId: string,
+): Promise<PhysicalInventoryManagerResult | null> {
+  if (!localId) {
+    throw new PhysicalInventoryServiceError('No tienes un local asignado para consultar el resultado.', 403)
+  }
+
+  if (isDemoAuthEnabled) {
+    const records = await listPhysicalInventoryRecords(localId)
+    const record = records[0]
+    return record
+      ? {
+          date: record.date,
+          finalAmount: record.finalAmount,
+          resultType: record.resultType,
+          observation: record.observation,
+          shortageProducts: record.shortageProducts,
+          surplusProducts: record.surplusProducts,
+        }
+      : null
+  }
+
+  try {
+    const { data } = await http.get<unknown>('/inventarios-fisicos/resultado', {
+      params: { local: localId },
+      mycellSkipGlobalErrorToast: true,
+    })
+    return mapApiManagerResult(data)
+  } catch (error) {
+    if (error instanceof PhysicalInventoryServiceError) throw error
+    if (axios.isAxiosError(error) && error.response?.status === 404) return null
+    throw mapApiError(error, 'No fue posible cargar el resultado del inventario físico.')
   }
 }
 

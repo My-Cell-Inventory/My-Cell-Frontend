@@ -102,7 +102,9 @@ export function DamagedScreen() {
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<DamagedField, string>>>({})
   const [submitError, setSubmitError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [activeTab, setActiveTab] = useState<'damaged' | 'physical'>('damaged')
+  const [activeTab, setActiveTab] = useState<'damaged' | 'physical'>(() => (
+    user?.role === 'ENCARGADO' ? 'physical' : 'damaged'
+  ))
   const damagedList = useDamagedList(
     localId,
     appliedDamagedRange.from,

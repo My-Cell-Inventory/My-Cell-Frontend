@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../shared/hooks/useAuth'
 import { Toast } from '../../features/identity/components/LoginComponents'
@@ -10,6 +10,16 @@ import { EmptyState } from '../../shared/layout/EmptyState'
 import { getNavigationModuleByPath, getQuickActions } from '../../shared/layout/navigationConfig'
 import { LocalSelectionProvider } from '../../shared/contexts/LocalSelectionProvider'
 import { NotificationProvider } from '../../shared/notifications/NotificationContext'
+
+const InventoryReminder = lazy(() => import(
+  '../../features/dashboard/components/InventoryReminder'
+).then((module) => ({ default: module.InventoryReminder })))
+const OwnerDashboardScreen = lazy(() => import(
+  '../../features/dashboard/screens/OwnerDashboardScreen'
+).then((module) => ({ default: module.OwnerDashboardScreen })))
+const ManagerDashboardScreen = lazy(() => import(
+  '../../features/dashboard/screens/ManagerDashboardScreen'
+).then((module) => ({ default: module.ManagerDashboardScreen })))
 
 interface DashboardLocationState {
   welcome?: string
@@ -79,6 +89,31 @@ export function DashboardLayout() {
 export function DashboardPage() {
   const { user } = useAuth()
   if (!user) return null
+
+  if (user.role === 'DUEÑO_PRINCIPAL') {
+    return (
+      <Suspense fallback={(
+        <div className="owner-dashboard-loading" role="status" aria-label="Cargando resumen del negocio">
+          <span /><span /><span /><span />
+        </div>
+      )}>
+        <OwnerDashboardScreen />
+      </Suspense>
+    )
+  }
+
+  if (user.role === 'ENCARGADO') {
+    return (
+      <Suspense fallback={(
+        <div className="owner-dashboard-loading" role="status" aria-label="Cargando resumen de tu local">
+          <span /><span /><span /><span />
+        </div>
+      )}>
+        <ManagerDashboardScreen />
+      </Suspense>
+    )
+  }
+
   const quickActions = getQuickActions(user)
 
   return (
@@ -88,9 +123,7 @@ export function DashboardPage() {
         ? (
           <div className="quick-action-grid">
             {quickActions.map((action) => {
-              const target = user.role === 'ENCARGADO'
-                ? action.managerPath
-                : action.ownerPath
+              const target = action.ownerPath
               if (!target) return null
 
               return (
@@ -107,6 +140,14 @@ export function DashboardPage() {
           </div>
         )
         : <EmptyState message="No tienes acciones rápidas disponibles" />}
+      <Suspense fallback={(
+        <div className="inventory-reminder-widget inventory-reminder-skeleton" role="status" aria-label="Cargando recordatorios">
+          <span />
+          <span />
+        </div>
+      )}>
+        <InventoryReminder />
+      </Suspense>
     </section>
   )
 }

@@ -9,6 +9,7 @@ import { LocalesServiceError } from '../../locales/api/localesService'
 import type { LocalRecord } from '../../locales/types'
 import {
   createPhysicalInventory,
+  getManagerPhysicalInventoryResult,
   listPhysicalInventoryRecords,
   loadPhysicalInventoryCountData,
 } from '../api/inventariosFisicosService'
@@ -16,6 +17,7 @@ import {
   PhysicalInventoryServiceError,
   type PhysicalInventoryField,
   type PhysicalInventoryLine,
+  type PhysicalInventoryManagerResult,
   type PhysicalInventoryRecord,
   type PhysicalInventoryRequest,
 } from '../types'
@@ -98,12 +100,16 @@ function getLineInputError(line: PhysicalInventoryLine) {
   return undefined
 }
 
-function ResultTypeLabel({ record }: { record: PhysicalInventoryRecord }) {
+function ResultTypeBadge({ resultType }: { resultType: PhysicalInventoryRecord['resultType'] }) {
   return (
-    <span className={`physical-result-badge ${record.resultType === 'charge' ? 'is-shortage' : 'is-balanced'}`}>
-      {record.resultType === 'charge' ? 'A cargo del Encargado' : 'A favor del Encargado'}
+    <span className={`physical-result-badge ${resultType === 'charge' ? 'is-shortage' : 'is-balanced'}`}>
+      {resultType === 'charge' ? 'A cargo del Encargado' : 'A favor del Encargado'}
     </span>
   )
+}
+
+function ResultTypeLabel({ record }: { record: PhysicalInventoryRecord }) {
+  return <ResultTypeBadge resultType={record.resultType} />
 }
 
 function getDueLabel(lastDate: string | undefined, today: string) {
@@ -121,8 +127,38 @@ function getCountErrorMessage(error: unknown) {
   return 'No fue posible cargar el conteo físico. Intenta de nuevo.'
 }
 
+function getManagerResultErrorMessage(error: unknown) {
+  if (error instanceof PhysicalInventoryServiceError && error.status === 403) {
+    return 'No tienes permiso para consultar el resultado del inventario.'
+  }
+  if (error instanceof PhysicalInventoryServiceError) return error.message
+  return 'No fue posible cargar el resultado del inventario. Intenta de nuevo.'
+}
+
 function physicalInventoryCardLabel(record: PhysicalInventoryRecord) {
   return `${formatDate(record.date)} · ${record.shortageProducts} faltantes · ${record.surplusProducts} sobrantes`
+}
+
+function ManagerInventoryResultCard({ result }: { result: PhysicalInventoryManagerResult }) {
+  return (
+    <article className="physical-manager-result" aria-live="polite">
+      <header>
+        <div>
+          <span className="physical-eyebrow">INVENTARIO CERRADO</span>
+          {result.date && <p>Registrado el {formatDate(result.date)}</p>}
+        </div>
+        <ResultTypeBadge resultType={result.resultType} />
+      </header>
+      <div className="physical-manager-result-amount">
+        <span>Monto resultante</span>
+        <strong>{formatCurrency(result.finalAmount)}</strong>
+      </div>
+      <div className="physical-manager-result-observation">
+        <span>Observación del Dueño</span>
+        <p>{result.observation || 'Sin observación registrada.'}</p>
+      </div>
+    </article>
+  )
 }
 
 export function PhysicalCountScreen() {
@@ -147,9 +183,11 @@ export function PhysicalCountScreen() {
   )
   const [historyError, setHistoryError] = useState(
     !isOwner && !assignedLocalId
-      ? 'No tienes un local asignado para consultar inventarios físicos.'
+      ? 'No tienes un local asignado para consultar el resultado del inventario.'
       : '',
   )
+  const [historyErrorStatus, setHistoryErrorStatus] = useState<number | null>(null)
+  const [managerResult, setManagerResult] = useState<PhysicalInventoryManagerResult | null>(null)
   const [historyReload, setHistoryReload] = useState(0)
   const [activeCount, setActiveCount] = useState<ActiveCount | null>(null)
   const [pendingLocal, setPendingLocal] = useState<Pick<LocalRecord, 'id' | 'name'> | null>(null)
@@ -173,21 +211,39 @@ export function PhysicalCountScreen() {
       return () => { active = false }
     }
 
-    listPhysicalInventoryRecords(isOwner ? undefined : assignedLocalId)
-      .then((loadedRecords) => {
-        if (active) setRecords(loadedRecords)
-      })
-      .catch((error: unknown) => {
-        if (active) setHistoryError(getCountErrorMessage(error))
-      })
-      .finally(() => {
+    const loadInventory = async () => {
+      try {
+        if (isOwner) {
+          const loadedRecords = await listPhysicalInventoryRecords()
+          if (active) setRecords(loadedRecords)
+        } else {
+          const loadedResult = await getManagerPhysicalInventoryResult(assignedLocalId)
+          if (active) setManagerResult(loadedResult)
+        }
+        if (!active) return
+        setHistoryError('')
+        setHistoryErrorStatus(null)
+      } catch (error: unknown) {
+        if (!active) return
+        if (error instanceof PhysicalInventoryServiceError) {
+          setHistoryErrorStatus(error.status)
+          if (!isOwner && error.status === 403) showToast('No tienes permiso', 'error')
+        } else {
+          setHistoryErrorStatus(500)
+        }
+        setHistoryError(isOwner ? getCountErrorMessage(error) : getManagerResultErrorMessage(error))
+      } finally {
         if (active) setIsLoadingHistory(false)
-      })
+      }
+    }
+
+    void loadInventory()
     return () => { active = false }
-  }, [assignedLocalId, historyReload, isOwner])
+  }, [assignedLocalId, historyReload, isOwner, showToast])
 
   const retryHistory = () => {
     setHistoryError('')
+    setHistoryErrorStatus(null)
     setIsLoadingHistory(true)
     setHistoryReload((value) => value + 1)
   }
@@ -599,29 +655,35 @@ export function PhysicalCountScreen() {
   }
 
   if (!isOwner) {
-    const localRecords = records.filter((record) => record.localId === assignedLocalId)
     return (
       <section className="physical-inventory-screen">
-        <section className="sales-activity-panel physical-history-panel">
-          <header className="damaged-panel-heading">
-            <h2>Resultados de inventario físico · {assignedLocalName}</h2>
-            <p>Los inventarios físicos los realiza el Dueño cada 6 meses.</p>
+        <section className="sales-activity-panel physical-history-panel physical-manager-result-panel">
+          <header className="damaged-panel-heading physical-manager-result-heading">
+            <div>
+              <span className="physical-eyebrow">RESULTADO DEL INVENTARIO</span>
+              <h2>{assignedLocalName}</h2>
+              <p>Consulta el monto y la observación registrados por el Dueño.</p>
+            </div>
           </header>
           {isLoadingHistory ? (
-            <div className="damaged-skeleton" role="status" aria-label="Cargando historial de inventarios">
+            <div className="damaged-skeleton" role="status" aria-label="Cargando resultado del inventario">
               <span /><span /><span />
             </div>
           ) : historyError ? (
             <div className="physical-inventory-empty" role="alert">
               <EmptyState message={historyError} />
-              <button className="button-secondary" type="button" onClick={retryHistory}>
-                Reintentar
-              </button>
+              {historyErrorStatus !== 403 && (
+                <button className="button-secondary" type="button" onClick={retryHistory}>
+                  Reintentar
+                </button>
+              )}
             </div>
-          ) : localRecords.length === 0 ? (
-            <div className="physical-inventory-empty"><EmptyState message="Aún no hay inventarios físicos registrados para este local." /></div>
+          ) : managerResult === null ? (
+            <div className="physical-inventory-empty">
+              <EmptyState message="Sin inventario cerrado" />
+            </div>
           ) : (
-            <HistoryRecords records={localRecords} showLocal={false} />
+            <ManagerInventoryResultCard result={managerResult} />
           )}
         </section>
       </section>
@@ -771,7 +833,7 @@ function HistoryRecords({
             <header><strong>{record.localName}</strong><span>{formatDate(record.date)}</span></header>
             <p>{physicalInventoryCardLabel(record)}</p>
             <dl>
-              <div><dt>Valor faltante</dt><dd>{formatCurrency(record.missingValue)}</dd></div>
+              {showLocal && <div><dt>Valor faltante</dt><dd>{formatCurrency(record.missingValue)}</dd></div>}
               <div><dt>Monto final</dt><dd>{formatCurrency(record.finalAmount)}</dd></div>
             </dl>
             <ResultTypeLabel record={record} />

@@ -41,6 +41,22 @@ export interface PhysicalInventoryRecord {
   observation: string
 }
 
+export interface PhysicalInventoryManagerResult {
+  date?: string
+  finalAmount: number
+  resultType: PhysicalInventoryResultType
+  observation: string
+  shortageProducts?: number
+  surplusProducts?: number
+}
+
+export interface PhysicalInventoryReminder {
+  localId: string
+  localName: string
+  nextInventoryDate: string
+  daysRemaining: number
+}
+
 export interface PhysicalInventoryTotals {
   countedProducts: number
   totalProducts: number

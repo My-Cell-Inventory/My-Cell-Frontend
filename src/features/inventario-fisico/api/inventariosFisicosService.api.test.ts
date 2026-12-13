@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { http } from '../../../shared/services/http'
 import {
   createPhysicalInventory,
+  getManagerPhysicalInventoryResult,
   listPhysicalInventoryRecords,
+  listUpcomingPhysicalInventoryReminders,
 } from './inventariosFisicosService'
 
 vi.mock('../../../shared/services/http', () => ({
@@ -81,6 +83,93 @@ describe('physical inventory API', () => {
     expect(http.get).toHaveBeenCalledWith('/inventarios-fisicos', {
       params: { local: 'local-1' },
       mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('loads the manager result without returning product costs', async () => {
+    vi.mocked(http.get).mockResolvedValueOnce({
+      data: {
+        monto_resultante: 180000,
+        sentido: 'favor',
+        observacion: 'Porcentaje pactado del periodo.',
+        fecha: '2026-12-10',
+        productos_faltantes: 3,
+        productos_sobrantes: 1,
+      },
+    } as never)
+
+    await expect(getManagerPhysicalInventoryResult('local-1')).resolves.toEqual({
+      date: '2026-12-10',
+      finalAmount: 180000,
+      resultType: 'favor',
+      observation: 'Porcentaje pactado del periodo.',
+      shortageProducts: 3,
+      surplusProducts: 1,
+    })
+    expect(http.get).toHaveBeenCalledWith('/inventarios-fisicos/resultado', {
+      params: { local: 'local-1' },
+      mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('returns no result for a missing closed inventory and preserves forbidden/server errors', async () => {
+    vi.mocked(http.get).mockRejectedValueOnce(apiError(404, { detail: 'Not found' }) as never)
+    await expect(getManagerPhysicalInventoryResult('local-1')).resolves.toBeNull()
+
+    vi.mocked(http.get).mockRejectedValueOnce(apiError(403, { detail: 'Forbidden' }) as never)
+    await expect(getManagerPhysicalInventoryResult('local-1')).rejects.toMatchObject({
+      status: 403,
+      message: 'Forbidden',
+    })
+
+    vi.mocked(http.get).mockRejectedValueOnce(apiError(500, { detail: 'Internal error' }) as never)
+    await expect(getManagerPhysicalInventoryResult('local-1')).rejects.toMatchObject({
+      status: 500,
+      message: 'No fue posible cargar el resultado del inventario físico.',
+    })
+  })
+
+  it('loads upcoming reminders for every local and sorts by urgency', async () => {
+    vi.mocked(http.get).mockResolvedValueOnce({
+      data: [
+        {
+          local: 'Local Unicentro',
+          proximo_inventario: '2027-03-08',
+          dias_restantes: 85,
+        },
+        {
+          local: { id: 1, nombre: 'Local Centro' },
+          proximo_inventario: '2026-12-25',
+          dias_restantes: 12,
+        },
+      ],
+    } as never)
+
+    await expect(listUpcomingPhysicalInventoryReminders()).resolves.toEqual([
+      {
+        localId: '1',
+        localName: 'Local Centro',
+        nextInventoryDate: '2026-12-25',
+        daysRemaining: 12,
+      },
+      {
+        localId: 'Local Unicentro',
+        localName: 'Local Unicentro',
+        nextInventoryDate: '2027-03-08',
+        daysRemaining: 85,
+      },
+    ])
+    expect(http.get).toHaveBeenCalledWith('/inventarios-fisicos/proximos', {
+      mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('surfaces reminder server failures', async () => {
+    vi.mocked(http.get).mockRejectedValueOnce(apiError(500, { detail: 'Internal error' }) as never)
+
+    await expect(listUpcomingPhysicalInventoryReminders()).rejects.toMatchObject({
+      status: 500,
+      message: 'No fue posible cargar los próximos inventarios.',
     })
   })
 

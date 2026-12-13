@@ -122,4 +122,29 @@ describe('physical inventory demo', () => {
       }),
     )
   })
+
+  it('returns only the latest closed result for the manager assigned local', async () => {
+    const { getManagerPhysicalInventoryResult } = await import('./inventariosFisicosService')
+
+    await expect(getManagerPhysicalInventoryResult('demo-local-centro')).resolves.toEqual({
+      date: expect.any(String),
+      finalAmount: 21500,
+      resultType: 'charge',
+      observation: 'Faltantes descontados en la siguiente liquidación.',
+      shortageProducts: 3,
+      surplusProducts: 1,
+    })
+    await expect(getManagerPhysicalInventoryResult('unknown-local')).resolves.toBeNull()
+  })
+
+  it('creates one sorted six-month reminder for each demo local', async () => {
+    const { listUpcomingPhysicalInventoryReminders } = await import('./inventariosFisicosService')
+    const reminders = await listUpcomingPhysicalInventoryReminders()
+
+    expect(reminders.map(({ localName, daysRemaining }) => ({ localName, daysRemaining }))).toEqual([
+      { localName: 'Local Centro', daysRemaining: 12 },
+      { localName: 'Local Unicentro', daysRemaining: 85 },
+    ])
+    expect(reminders.every((reminder) => /^\d{4}-\d{2}-\d{2}$/.test(reminder.nextInventoryDate))).toBe(true)
+  })
 })

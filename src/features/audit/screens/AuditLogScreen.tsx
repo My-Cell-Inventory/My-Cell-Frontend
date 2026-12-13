@@ -113,9 +113,6 @@ export function AuditLogScreen() {
           Bitácora
           <span>{entries.length}</span>
         </button>
-        <button type="button" role="tab" aria-selected="false" disabled>
-          Configuración de correo
-        </button>
       </div>
 
       {activeTab === 'notifications' ? <NotificationPanel /> : (
