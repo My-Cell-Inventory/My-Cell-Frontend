@@ -1,12 +1,10 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { EmptyState } from '../../../shared/layout/EmptyState'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { useLocalSelection } from '../../../shared/hooks/useLocalSelection'
 import { useToast } from '../../../shared/ui/toast/useToast'
 import { useLowStockReport } from '../hooks/useLowStockReport'
 import { useReports } from '../hooks/useReports'
-import { routes } from '../../../shared/constants/routes'
 
 function todayInBogota() {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -52,7 +50,6 @@ function csvCell(value: unknown) {
 }
 
 export function ReportsScreen() {
-  const navigate = useNavigate()
   const { user } = useAuth()
   const { showToast } = useToast()
   const localSelection = useLocalSelection()
@@ -205,9 +202,9 @@ export function ReportsScreen() {
     )
   }
 
-  const maxLocalSales = Math.max(
+  const maxLocalComparison = Math.max(
     1,
-    ...(report?.locals.map((local) => local.salesTotal) ?? [0]),
+    ...(report?.locals.flatMap((local) => [local.profit, local.losses]) ?? [0]),
   )
 
   return (
@@ -218,13 +215,6 @@ export function ReportsScreen() {
           <p>Ganancias y pérdidas por producto y por local.</p>
         </div>
         <div className="reports-heading-actions">
-          <button
-            className="button-secondary"
-            type="button"
-            onClick={() => navigate(routes.owner.modules.profitLossReport)}
-          >
-            Ganancias y pérdidas
-          </button>
           <button
             className="button-secondary reports-export"
             type="button"
@@ -289,10 +279,18 @@ export function ReportsScreen() {
                     <article key={local.localId}>
                       <div className="reports-local-title">
                         <strong>{local.localName}</strong>
-                        <span>{formatCurrency(local.salesTotal)} · margen {local.realMargin} %</span>
+                        <span>Ventas {formatCurrency(local.salesTotal)} · margen {local.realMargin} %</span>
                       </div>
-                      <div className="reports-progress"><span style={{ width: `${Math.round(local.salesTotal / maxLocalSales * 100)}%` }} /></div>
-                      <footer><span>Ganancia {formatCurrency(local.profit)}</span><span>Pérdidas {formatCurrency(local.losses)}</span></footer>
+                      <div className="profit-loss-bar-row">
+                        <span>Ganancia</span>
+                        <div><i className="is-profit" style={{ width: `${Math.round(local.profit / maxLocalComparison * 100)}%` }} /></div>
+                        <b>{formatCurrency(local.profit)}</b>
+                      </div>
+                      <div className="profit-loss-bar-row">
+                        <span>Pérdidas</span>
+                        <div><i className="is-loss" style={{ width: `${Math.round(local.losses / maxLocalComparison * 100)}%` }} /></div>
+                        <b>{formatCurrency(local.losses)}</b>
+                      </div>
                     </article>
                   ))}
                 </div>

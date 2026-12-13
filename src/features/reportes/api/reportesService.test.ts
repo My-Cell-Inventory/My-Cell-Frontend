@@ -52,6 +52,38 @@ describe('reports service demo', () => {
     expect(report.stockTotalValue).toBeGreaterThan(0)
   })
 
+  it('provides demo comparison data per local for the main reports screen', async () => {
+    const { getReports } = await import('./reportesService')
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Bogota',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date())
+    const [year, month, day] = today.split('-').map(Number)
+    const from = new Date(Date.UTC(year, month - 1, day - 30)).toISOString().slice(0, 10)
+
+    const report = await getReports(
+      ['demo-local-centro', 'demo-local-unicentro'],
+      {
+        'demo-local-centro': 'Local Centro',
+        'demo-local-unicentro': 'Local Unicentro',
+      },
+      from,
+      today,
+    )
+
+    expect(report.locals.map((local) => local.localName)).toEqual([
+      'Local Centro',
+      'Local Unicentro',
+    ])
+    expect(report.locals.some((local) => local.salesTotal > 0)).toBe(true)
+    expect(report.locals.some((local) => local.losses > 0)).toBe(true)
+    expect(report.products.length).toBe(3)
+    expect(report.products[0].units).toBeGreaterThan(report.products[1].units)
+    expect(report.productsWithoutMovement.length).toBeGreaterThan(0)
+  })
+
   it('lists stock by local and calculates inventory value', async () => {
     const { getStockReport } = await import('./reportesService')
     const report = await getStockReport(
@@ -106,4 +138,5 @@ describe('reports service demo', () => {
     expect(report.totalProfit).toBeGreaterThanOrEqual(0)
     expect(report.totalLoss).toBeGreaterThanOrEqual(0)
   })
+
 })
