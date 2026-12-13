@@ -4,6 +4,8 @@ import { EmptyState } from '../../../shared/layout/EmptyState'
 import { canViewAudit } from '../../users/access/userAccess'
 import { listAuditEntries } from '../../users/api/usersService'
 import type { AuditEntry } from '../../users/types'
+import { NotificationPanel } from '../../../shared/notifications/NotificationPanel'
+import { useNotifications } from '../../../shared/notifications/useNotifications'
 
 function formatColombiaDateTime(value: string) {
   const date = new Date(value)
@@ -18,7 +20,9 @@ function formatColombiaDateTime(value: string) {
 
 export function AuditLogScreen() {
   const { user } = useAuth()
+  const { unreadCount } = useNotifications()
   const [entries, setEntries] = useState<AuditEntry[]>([])
+  const [activeTab, setActiveTab] = useState<'notifications' | 'audit'>('notifications')
   const [selectedUser, setSelectedUser] = useState('all')
   const [selectedAction, setSelectedAction] = useState('all')
   const [selectedStore, setSelectedStore] = useState('all')
@@ -71,7 +75,7 @@ export function AuditLogScreen() {
     (selectedUser === 'all' || entry.userName === selectedUser)
     && (selectedAction === 'all' || entry.action === selectedAction)
     && (selectedStore === 'all' || entry.store === selectedStore)
-  ))
+  )).sort((left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp))
 
   if (!user || !canViewAudit(user)) {
     return (
@@ -89,15 +93,30 @@ export function AuditLogScreen() {
       </div>
 
       <div className="audit-tabs" role="tablist" aria-label="Actividad del sistema">
-        <button type="button" role="tab" aria-selected="false" disabled>
+        <button
+          className={activeTab === 'notifications' ? 'is-active' : ''}
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'notifications'}
+          onClick={() => setActiveTab('notifications')}
+        >
           Notificaciones
+          <span>{unreadCount}</span>
         </button>
-        <button className="is-active" type="button" role="tab" aria-selected="true">
+        <button
+          className={activeTab === 'audit' ? 'is-active' : ''}
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'audit'}
+          onClick={() => setActiveTab('audit')}
+        >
           Bitácora
           <span>{entries.length}</span>
         </button>
       </div>
 
+      {activeTab === 'notifications' ? <NotificationPanel /> : (
+      <>
       {loadError && (
         <div className="users-load-error" role="alert">
           <p>{loadError}</p>
@@ -181,6 +200,8 @@ export function AuditLogScreen() {
             )
             : <EmptyState message="No hay movimientos que coincidan con los filtros." />}
       </div>
+      </>
+      )}
     </section>
   )
 }

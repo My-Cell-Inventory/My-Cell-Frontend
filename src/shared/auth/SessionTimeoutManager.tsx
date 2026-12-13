@@ -5,12 +5,18 @@ import { ModalSessionExpiry } from '../components/ModalSessionExpiry'
 import { useSessionTimeout } from './hooks/useSessionTimeout'
 
 export function SessionTimeoutManager() {
-  const { user } = useAuth()
+  const { user, refreshSession } = useAuth()
   const { endSession, isLoggingOut } = useLogout()
   const handleExpire = useCallback(() => {
     void endSession('expired')
   }, [endSession])
-  const { isWarning, secondsRemaining, extendSession } = useSessionTimeout({
+  const {
+    isWarning,
+    secondsRemaining,
+    extendSession,
+    isExtending,
+    extendError,
+  } = useSessionTimeout({
     enabled: Boolean(user),
     expiresAt: user?.expiresAt,
     onExpire: handleExpire,
@@ -21,9 +27,11 @@ export function SessionTimeoutManager() {
   return (
     <ModalSessionExpiry
       secondsRemaining={secondsRemaining}
-      onExtend={extendSession}
+      onExtend={() => void extendSession(refreshSession)}
       onLogout={() => void endSession('manual')}
       isLoggingOut={isLoggingOut}
+      isExtending={isExtending}
+      extendError={extendError}
     />
   )
 }
