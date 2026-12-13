@@ -1,10 +1,12 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { EmptyState } from '../../../shared/layout/EmptyState'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { useLocalSelection } from '../../../shared/hooks/useLocalSelection'
 import { useToast } from '../../../shared/ui/toast/useToast'
 import { useLowStockReport } from '../hooks/useLowStockReport'
 import { useReports } from '../hooks/useReports'
+import { routes } from '../../../shared/constants/routes'
 
 function todayInBogota() {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -50,6 +52,7 @@ function csvCell(value: unknown) {
 }
 
 export function ReportsScreen() {
+  const navigate = useNavigate()
   const { user } = useAuth()
   const { showToast } = useToast()
   const localSelection = useLocalSelection()
@@ -170,9 +173,11 @@ export function ReportsScreen() {
     const csv = '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n')
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
     const link = document.createElement('a')
+    document.body.appendChild(link)
     link.href = url
     link.download = `reporte_mycell_${appliedRange.from}_${appliedRange.to}.csv`
     link.click()
+    link.remove()
     URL.revokeObjectURL(url)
     showToast('Reporte exportado a CSV', 'success')
   }
@@ -212,14 +217,23 @@ export function ReportsScreen() {
           <h1>Reportes</h1>
           <p>Ganancias y pérdidas por producto y por local.</p>
         </div>
-        <button
-          className="button-secondary reports-export"
-          type="button"
-          disabled={!report || lowStock.isLoading || Boolean(lowStock.error)}
-          onClick={exportCsv}
-        >
-          ▣ Exportar CSV
-        </button>
+        <div className="reports-heading-actions">
+          <button
+            className="button-secondary"
+            type="button"
+            onClick={() => navigate(routes.owner.modules.profitLossReport)}
+          >
+            Ganancias y pérdidas
+          </button>
+          <button
+            className="button-secondary reports-export"
+            type="button"
+            disabled={!report}
+            onClick={exportCsv}
+          >
+            ▣ Exportar CSV
+          </button>
+        </div>
       </header>
 
       <section className="reports-filters">

@@ -9,6 +9,8 @@ import { listAfterSalesRecords } from '../../postventa/api/postventaService'
 import type {
   ReportLocalSummary,
   LowStockReportProduct,
+  ProfitLossProduct,
+  ProfitLossReportResult,
   ReportPostSale,
   ReportProductSummary,
   ReportSellerDamage,
@@ -184,6 +186,142 @@ export async function getLowStockReport(
   } catch (error) {
     if (error instanceof ReportesServiceError) throw error
     throw getError(error, 'No fue posible cargar el reporte de stock bajo. Intenta de nuevo.')
+  }
+}
+
+export async function getProfitLossReport(
+  localIds: string[],
+  localNames: Record<string, string>,
+  from: string,
+  to: string,
+): Promise<ProfitLossReportResult> {
+  if (!localIds.length) {
+    throw new ReportesServiceError('Selecciona al menos un local para generar el reporte.', 400)
+  }
+  if (!from || !to || from > to) {
+    throw new ReportesServiceError('Selecciona un rango de fechas válido.', 400)
+  }
+
+  if (isDemoAuthEnabled) {
+    const [products, salesByLocal, damages] = await Promise.all([
+      listProducts('all'),
+      Promise.all(localIds.map((localId) => listSalesByDateRange(localId, from, to, localNames[localId] ?? ''))),
+      Promise.all(localIds.map((localId) => listDamagedRecords(localId, from, to))),
+    ])
+    const sales = salesByLocal.flat().filter((sale) => sale.status !== 'Anulada')
+    const productMap = new Map<string, ProfitLossProduct>()
+
+    for (const sale of sales) {
+      for (const line of sale.lines) {
+        const product = products.find((item) => item.id === line.productId)
+          ?? products.find((item) => item.name === line.productName)
+        const productId = product?.id ?? line.productName
+        const current = productMap.get(productId) ?? {
+          productId,
+          productName: line.productName,
+          unitsSold: 0,
+          sales: 0,
+          profit: 0,
+          loss: 0,
+          realMargin: 0,
+        }
+        const unitPrice = line.unitPrice ?? product?.salePrice ?? 0
+        const averageCost = product?.averageCost ?? 0
+        current.unitsSold += line.quantity
+        current.sales += unitPrice * line.quantity
+        current.profit += (unitPrice - averageCost) * line.quantity
+        productMap.set(productId, current)
+      }
+    }
+
+    for (const record of damages.flat()) {
+      const product = products.find((item) => item.id === record.productId)
+      if (!product) continue
+      const current = productMap.get(product.id) ?? {
+        productId: product.id,
+        productName: product.name,
+        unitsSold: 0,
+        sales: 0,
+        profit: 0,
+        loss: 0,
+        realMargin: 0,
+      }
+      current.loss += record.quantity * product.averageCost
+      productMap.set(product.id, current)
+    }
+
+    const result = [...productMap.values()].map((product) => {
+      const costBasis = Math.max(0, product.sales - product.profit)
+      return {
+        ...product,
+        realMargin: costBasis > 0 ? Math.round(product.profit / costBasis * 100) : 0,
+      }
+    }).sort((left, right) => (right.profit - right.loss) - (left.profit - left.loss))
+
+    const totalSales = result.reduce((sum, product) => sum + product.sales, 0)
+    const totalProfit = result.reduce((sum, product) => sum + product.profit, 0)
+    const totalLoss = result.reduce((sum, product) => sum + product.loss, 0)
+    const salesCost = totalSales - totalProfit
+    return {
+      products: result,
+      totalSales,
+      totalProfit,
+      totalLoss,
+      realMargin: salesCost > 0 ? Math.round(totalProfit / salesCost * 100) : 0,
+    }
+  }
+
+  try {
+    const { data } = await http.get<unknown>('/reportes/ganancias', {
+      params: {
+        desde: from,
+        hasta: to,
+        local: localIds.length === 1 ? localIds[0] : 'all',
+      },
+      mycellSkipGlobalErrorToast: true,
+    })
+    if (!Array.isArray(data)) {
+      throw new ReportesServiceError('La respuesta del reporte de ganancias no tiene un formato válido.')
+    }
+    const products = data.map((value): ProfitLossProduct => {
+      if (!isRecord(value)) {
+        throw new ReportesServiceError('La respuesta del reporte de ganancias no tiene un formato válido.')
+      }
+      const productId = value.id_producto ?? value.id
+      const productName = value.producto ?? value.nombre_producto ?? value.nombre
+      const unitsSold = numberValue(value.unidades_vendidas ?? value.unidades) ?? 0
+      const sales = numberValue(value.ventas) ?? 0
+      const profit = numberValue(value.ganancia) ?? 0
+      const loss = numberValue(value.perdida ?? value.perdidas) ?? 0
+      const realMargin = numberValue(value.margen_real) ?? 0
+      if (
+        (typeof productId !== 'string' && typeof productId !== 'number')
+        || typeof productName !== 'string'
+      ) {
+        throw new ReportesServiceError('El reporte de ganancias tiene productos incompletos.')
+      }
+      return {
+        productId: String(productId),
+        productName,
+        unitsSold,
+        sales,
+        profit,
+        loss,
+        realMargin,
+      }
+    })
+    return {
+      products,
+      totalSales: products.reduce((sum, product) => sum + product.sales, 0),
+      totalProfit: products.reduce((sum, product) => sum + product.profit, 0),
+      totalLoss: products.reduce((sum, product) => sum + product.loss, 0),
+      realMargin: products.length
+        ? Math.round(products.reduce((sum, product) => sum + product.realMargin, 0) / products.length)
+        : 0,
+    }
+  } catch (error) {
+    if (error instanceof ReportesServiceError) throw error
+    throw getError(error, 'No fue posible cargar las ganancias y pérdidas. Intenta de nuevo.')
   }
 }
 

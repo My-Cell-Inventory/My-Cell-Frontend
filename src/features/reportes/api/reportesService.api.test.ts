@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { http } from '../../../shared/services/http'
-import { getLowStockReport, getStockReport } from './reportesService'
+import { getLowStockReport, getProfitLossReport, getStockReport } from './reportesService'
 
 vi.mock('../../../shared/services/http', () => ({
   http: {
@@ -106,6 +106,79 @@ describe('reports stock API', () => {
     await expect(getLowStockReport(['local-1'])).rejects.toMatchObject({
       status: 500,
       message: 'No fue posible cargar el reporte de stock bajo. Intenta de nuevo.',
+    })
+  })
+
+  it('maps profit and loss records and totals', async () => {
+    vi.mocked(http.get).mockResolvedValueOnce({
+      data: [{
+        id_producto: 7,
+        producto: 'Audífonos',
+        unidades: 4,
+        ventas: 260000,
+        ganancia: 132000,
+        perdida: 32000,
+        margen_real: 51,
+      }],
+    } as never)
+
+    await expect(getProfitLossReport(
+      ['local-1'],
+      { 'local-1': 'Local Centro' },
+      '2026-12-01',
+      '2026-12-13',
+    )).resolves.toEqual({
+      products: [{
+        productId: '7',
+        productName: 'Audífonos',
+        unitsSold: 4,
+        sales: 260000,
+        profit: 132000,
+        loss: 32000,
+        realMargin: 51,
+      }],
+      totalSales: 260000,
+      totalProfit: 132000,
+      totalLoss: 32000,
+      realMargin: 51,
+    })
+    expect(http.get).toHaveBeenCalledWith('/reportes/ganancias', {
+      params: {
+        desde: '2026-12-01',
+        hasta: '2026-12-13',
+        local: 'local-1',
+      },
+      mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('rejects invalid profit-loss ranges before requesting the API', async () => {
+    await expect(getProfitLossReport(
+      ['local-1'],
+      { 'local-1': 'Local Centro' },
+      '2026-12-13',
+      '2026-12-01',
+    )).rejects.toMatchObject({
+      status: 400,
+      message: 'Selecciona un rango de fechas válido.',
+    })
+  })
+
+  it('maps profit-loss server failures to a retryable report error', async () => {
+    vi.mocked(http.get).mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 500, data: { detail: 'Internal' } },
+      config: { method: 'get', url: '/reportes/ganancias' },
+    })
+
+    await expect(getProfitLossReport(
+      ['local-1'],
+      { 'local-1': 'Local Centro' },
+      '2026-12-01',
+      '2026-12-13',
+    )).rejects.toMatchObject({
+      status: 500,
+      message: 'No fue posible cargar las ganancias y pérdidas. Intenta de nuevo.',
     })
   })
 })
