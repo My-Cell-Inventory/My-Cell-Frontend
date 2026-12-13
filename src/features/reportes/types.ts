@@ -22,6 +22,24 @@ export interface LowStockReportProduct {
   localName: string
 }
 
+export interface ProfitLossProduct {
+  productId: string
+  productName: string
+  unitsSold: number
+  sales: number
+  profit: number
+  loss: number
+  realMargin: number
+}
+
+export interface ProfitLossReportResult {
+  products: ProfitLossProduct[]
+  totalSales: number
+  totalProfit: number
+  totalLoss: number
+  realMargin: number
+}
+
 export interface ReportLocalSummary {
   localId: string
   localName: string

@@ -84,4 +84,26 @@ describe('reports service demo', () => {
     })
     expect(report.every((product) => product.stock < product.minimumStock)).toBe(true)
   })
+
+  it('builds profit and loss totals for the selected local and date range', async () => {
+    const { getProfitLossReport } = await import('./reportesService')
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Bogota',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date())
+
+    const report = await getProfitLossReport(
+      ['demo-local-centro'],
+      { 'demo-local-centro': 'Local Centro' },
+      today,
+      today,
+    )
+
+    expect(report.products).toBeInstanceOf(Array)
+    expect(report.totalSales).toBeGreaterThanOrEqual(0)
+    expect(report.totalProfit).toBeGreaterThanOrEqual(0)
+    expect(report.totalLoss).toBeGreaterThanOrEqual(0)
+  })
 })

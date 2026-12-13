@@ -122,6 +122,10 @@ export function getNavigationModuleByPath(path: string) {
   )) ?? navigationModules.find((module) => (
     module.key === 'identity'
     && path.startsWith(`${routes.owner.modules.identity}/`)
+  )) ?? navigationModules.find((module) => (
+    module.key === 'reports'
+    && (path === routes.owner.modules.profitLossReport
+      || path.startsWith(`${routes.owner.modules.profitLossReport}/`))
   ))
 }
 

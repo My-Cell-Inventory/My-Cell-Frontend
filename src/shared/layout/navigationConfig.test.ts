@@ -72,4 +72,8 @@ describe('navigation configuration', () => {
     )?.key).toBe('identity')
     expect(getNavigationModuleByPath('/owner/reports/user/modules')).toBeUndefined()
   })
+
+  it('maps report subroutes to the reports permission', () => {
+    expect(getNavigationModuleByPath('/owner/reports/profit-loss')?.key).toBe('reports')
+  })
 })
