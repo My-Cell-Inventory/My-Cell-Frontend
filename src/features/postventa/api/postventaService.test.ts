@@ -139,6 +139,21 @@ describe('post-sale demo operations', () => {
         returnedProductName: 'Audífonos Bluetooth TWS Pro',
       }),
     )
+    await expect(listAfterSalesRecords(['demo-local-centro', 'demo-local-unicentro'])).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'Garantía',
+          localId: 'demo-local-centro',
+          returnedProductName: 'Audífonos Bluetooth TWS Pro',
+        }),
+        expect.objectContaining({
+          type: 'Cambio',
+          localId: 'demo-local-unicentro',
+          returnedProductName: 'Funda Samsung A54 transparente',
+          deliveredProductName: 'Funda iPhone 14 negra',
+        }),
+      ]),
+    )
     expect(expiredSale.lines[0]).toMatchObject({
       productName: 'Funda iPhone 14 negra',
       warrantyDays: 30,
