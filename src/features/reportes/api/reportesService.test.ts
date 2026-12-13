@@ -66,4 +66,22 @@ describe('reports service demo', () => {
       localName: 'Local Centro',
     })
   })
+
+  it('lists demo products only when local stock is below the configured minimum', async () => {
+    const { getLowStockReport } = await import('./reportesService')
+    const report = await getLowStockReport(
+      ['demo-local-unicentro'],
+      { 'demo-local-unicentro': 'Local Unicentro' },
+    )
+
+    expect(report).toContainEqual({
+      productId: 'demo-product-5',
+      productName: 'Cargador rápido 20W USB-C',
+      stock: 3,
+      minimumStock: 5,
+      localId: 'demo-local-unicentro',
+      localName: 'Local Unicentro',
+    })
+    expect(report.every((product) => product.stock < product.minimumStock)).toBe(true)
+  })
 })

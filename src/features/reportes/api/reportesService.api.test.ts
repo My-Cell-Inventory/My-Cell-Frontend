@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { http } from '../../../shared/services/http'
-import { getStockReport } from './reportesService'
+import { getLowStockReport, getStockReport } from './reportesService'
 
 vi.mock('../../../shared/services/http', () => ({
   http: {
@@ -58,6 +58,54 @@ describe('reports stock API', () => {
     await expect(getStockReport(['local-1'])).rejects.toMatchObject({
       status: 500,
       message: 'No fue posible cargar el reporte de stock. Intenta de nuevo.',
+    })
+  })
+
+  it('requests low-stock records for the selected local and maps alert details', async () => {
+    vi.mocked(http.get).mockResolvedValueOnce({
+      data: [
+        {
+          id_producto: 7,
+          nombre: 'Audífonos',
+          stock: 2,
+          stock_minimo: 5,
+        },
+        {
+          id_producto: 8,
+          nombre: 'Cable',
+          stock: 5,
+          stock_minimo: 5,
+        },
+      ],
+    } as never)
+
+    await expect(getLowStockReport(
+      ['local-1'],
+      { 'local-1': 'Local Centro' },
+    )).resolves.toEqual([{
+      productId: '7',
+      productName: 'Audífonos',
+      stock: 2,
+      minimumStock: 5,
+      localId: 'local-1',
+      localName: 'Local Centro',
+    }])
+    expect(http.get).toHaveBeenCalledWith('/reportes/stock-bajo', {
+      params: { local: 'local-1' },
+      mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('maps low-stock server failures to a retryable report error', async () => {
+    vi.mocked(http.get).mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 500, data: { detail: 'Internal' } },
+      config: { method: 'get', url: '/reportes/stock-bajo' },
+    })
+
+    await expect(getLowStockReport(['local-1'])).rejects.toMatchObject({
+      status: 500,
+      message: 'No fue posible cargar el reporte de stock bajo. Intenta de nuevo.',
     })
   })
 })
