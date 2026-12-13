@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ToastError, ToastSuccess } from './Toast'
-import { ToastContext, type ToastVariant } from './toast-context'
+import { ToastContext, type ToastAction, type ToastVariant } from './toast-context'
 
 interface ToastNotice {
   id: number
   message: string
   variant: ToastVariant
+  action?: ToastAction
 }
 
 interface ToastEventDetail {
   message?: unknown
   variant?: unknown
+  action?: unknown
 }
 
 const maxVisibleToasts = 3
@@ -25,21 +27,25 @@ function ToastNotification({
   useEffect(() => {
     const timeout = window.setTimeout(() => onDismiss(notice.id), 5000)
     return () => window.clearTimeout(timeout)
-  }, [notice.id, onDismiss])
+  }, [notice.id, onDismiss, notice.action])
 
   const dismiss = () => onDismiss(notice.id)
   return notice.variant === 'success'
-    ? <ToastSuccess message={notice.message} onDismiss={dismiss} />
-    : <ToastError message={notice.message} onDismiss={dismiss} />
+    ? <ToastSuccess message={notice.message} onDismiss={dismiss} action={notice.action} />
+    : <ToastError message={notice.message} onDismiss={dismiss} action={notice.action} />
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [notices, setNotices] = useState<ToastNotice[]>([])
   const nextId = useRef(0)
 
-  const showToast = useCallback((message: string, variant: ToastVariant = 'error') => {
+  const showToast = useCallback((
+    message: string,
+    variant: ToastVariant = 'error',
+    action?: ToastAction,
+  ) => {
     const id = ++nextId.current
-    setNotices((current) => [...current, { id, message, variant }].slice(-maxVisibleToasts))
+    setNotices((current) => [...current, { id, message, variant, action }].slice(-maxVisibleToasts))
   }, [])
 
   const dismissToast = useCallback((id: number) => {
@@ -48,10 +54,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const handleToast = (event: Event) => {
-      const { message, variant } = (event as CustomEvent<ToastEventDetail>).detail ?? {}
+      const { message, variant, action } = (event as CustomEvent<ToastEventDetail>).detail ?? {}
       if (typeof message !== 'string' || !message.trim()) return
 
-      showToast(message, variant === 'success' ? 'success' : 'error')
+      const validAction = action
+        && typeof action === 'object'
+        && 'label' in action
+        && typeof action.label === 'string'
+        && 'onClick' in action
+        && typeof action.onClick === 'function'
+        ? action as ToastAction
+        : undefined
+      showToast(message, variant === 'success' ? 'success' : 'error', validAction)
     }
 
     window.addEventListener('mycell:toast', handleToast)

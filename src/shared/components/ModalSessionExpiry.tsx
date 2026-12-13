@@ -3,6 +3,8 @@ interface ModalSessionExpiryProps {
   onExtend: () => void
   onLogout: () => void
   isLoggingOut: boolean
+  isExtending: boolean
+  extendError: string
 }
 
 function CountdownTimer({ secondsRemaining }: { secondsRemaining: number }) {
@@ -21,6 +23,8 @@ export function ModalSessionExpiry({
   onExtend,
   onLogout,
   isLoggingOut,
+  isExtending,
+  extendError,
 }: ModalSessionExpiryProps) {
   return (
     <div className="session-modal-backdrop">
@@ -43,9 +47,9 @@ export function ModalSessionExpiry({
             className="button-primary"
             type="button"
             onClick={onExtend}
-            disabled={isLoggingOut}
+            disabled={isLoggingOut || isExtending}
           >
-            Extender sesión
+            {isExtending ? 'Renovando sesión...' : 'Extender sesión'}
           </button>
           <button
             className="button-secondary"
@@ -56,8 +60,9 @@ export function ModalSessionExpiry({
             {isLoggingOut ? 'Cerrando sesión...' : 'Cerrar sesión'}
           </button>
         </div>
+        {extendError && <p className="form-error" role="alert">{extendError}</p>}
         <p className="session-modal-note">
-          Extender reinicia el tiempo de inactividad. La expiración del token sigue dependiendo del servidor.
+          La sesión se extenderá cuando el servidor confirme la renovación.
         </p>
       </section>
     </div>

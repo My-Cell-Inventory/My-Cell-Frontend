@@ -63,6 +63,7 @@ describe('navigation configuration', () => {
     const sidebarModules = getNavigationItems(owner).map((item) => item.key)
 
     expect(getQuickActions(owner).every((action) => sidebarModules.includes(action.module))).toBe(true)
+    expect(getQuickActions(owner).some((action) => action.key === 'search-sale')).toBe(false)
   })
 
   it('protects nested module-permission paths with the identity module', () => {
@@ -70,5 +71,10 @@ describe('navigation configuration', () => {
       routes.owner.userModules.replace(':userId', 'demo-owner-secondary'),
     )?.key).toBe('identity')
     expect(getNavigationModuleByPath('/owner/reports/user/modules')).toBeUndefined()
+  })
+
+  it('maps report subroutes to the reports permission', () => {
+    expect(getNavigationModuleByPath('/owner/reports/profit-loss')?.key).toBe('reports')
+    expect(getNavigationModuleByPath('/owner/reports/damaged-by-seller')?.key).toBe('reports')
   })
 })

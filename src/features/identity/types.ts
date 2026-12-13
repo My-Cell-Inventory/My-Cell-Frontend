@@ -13,6 +13,8 @@ export interface IdentityProfile {
   name: string
   role: IdentityRole
   enabledModules: string[]
+  assignedStore?: string | null
+  assignedStoreId?: string
 }
 
 export interface LoginResponse {

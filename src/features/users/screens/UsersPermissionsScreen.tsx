@@ -12,11 +12,14 @@ import {
   listManagedUsers,
   recordDemoAuditEntry,
   setManagedUserActive,
+  UsersServiceError,
 } from '../api/usersService'
 import { EditUserDialog } from '../components/EditUserDialog'
 import { ModulePermissionsDialog } from '../components/ModulePermissionsDialog'
 import { UserFormDialog } from '../components/UserFormDialog'
+import { UserStatusConfirmDialog } from '../components/UserStatusConfirmDialog'
 import { useCreateUser } from '../hooks/useCreateUser'
+import { useLocalOptions } from '../hooks/useLocalOptions'
 import type { ManagedUser, UserFormValues } from '../types'
 import { permissionModules } from '../types'
 
@@ -44,6 +47,12 @@ export function UsersPermissionsScreen() {
   const { user: actor } = useAuth()
   const { showToast } = useToast()
   const { createUser, isSubmitting: isCreating, errors: createErrors, clearErrors } = useCreateUser()
+  const {
+    locals,
+    isLoading: isLoadingLocals,
+    error: localOptionsError,
+    reload: reloadLocals,
+  } = useLocalOptions()
   const [users, setUsers] = useState<ManagedUser[]>([])
   const [activeTab, setActiveTab] = useState<UserTab>('owners')
   const [dialogMode, setDialogMode] = useState<DialogMode | null>(null)
@@ -51,6 +60,7 @@ export function UsersPermissionsScreen() {
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [pendingUserId, setPendingUserId] = useState<string | null>(null)
+  const [userToDeactivate, setUserToDeactivate] = useState<ManagedUser | null>(null)
 
   const refreshUsers = useCallback(async () => {
     setIsLoading(true)
@@ -157,7 +167,7 @@ export function UsersPermissionsScreen() {
     void refreshUsers()
   }
 
-  const toggleUserStatus = async (managedUser: ManagedUser) => {
+  const toggleUserStatus = async (managedUser: ManagedUser): Promise<boolean> => {
     const shouldActivate = managedUser.status === 'inactive'
     setPendingUserId(managedUser.id)
     try {
@@ -174,11 +184,24 @@ export function UsersPermissionsScreen() {
         shouldActivate ? 'Usuario reactivado' : 'Usuario desactivado',
         'success',
       )
-    } catch {
-      showToast('No fue posible actualizar el estado del usuario.', 'error')
+      return true
+    } catch (error) {
+      if (error instanceof UsersServiceError && error.status === 403) {
+        showToast(managedUser.role === 'DUEÑO_PRINCIPAL'
+          ? 'El Dueño Principal no se puede desactivar'
+          : 'No tienes permiso para cambiar el estado del usuario.', 'error')
+      } else {
+        showToast('No fue posible actualizar el estado del usuario. Intenta de nuevo.', 'error')
+      }
+      return false
     } finally {
       setPendingUserId(null)
     }
+  }
+
+  const confirmUserDeactivation = async () => {
+    if (!userToDeactivate) return
+    if (await toggleUserStatus(userToDeactivate)) setUserToDeactivate(null)
   }
 
   if (!isAllowed) {
@@ -332,19 +355,28 @@ export function UsersPermissionsScreen() {
                               </button>
                             )}
                             {!canChangeStatus && isPrincipal && (
-                              <span className="users-protected-note">No se puede desactivar</span>
+                              <button
+                                className="button-secondary users-status-disabled"
+                                type="button"
+                                disabled
+                                title="El Dueño Principal no se puede desactivar"
+                              >
+                                ⊘ <span>No se puede desactivar</span>
+                              </button>
                             )}
                             {canChangeStatus && (
                               <button
                                 className="button-secondary"
                                 type="button"
-                                onClick={() => void toggleUserStatus(managedUser)}
+                                onClick={() => managedUser.status === 'active'
+                                  ? setUserToDeactivate(managedUser)
+                                  : void toggleUserStatus(managedUser)}
                                 disabled={isPending}
                               >
                                 {managedUser.status === 'active' ? '⊘' : '♙'}
                                 <span>
                                   {isPending
-                                    ? 'Guardando…'
+                                    ? <><span className="spinner" aria-hidden="true" /> Guardando…</>
                                     : managedUser.status === 'active' ? 'Desactivar' : 'Reactivar'}
                                 </span>
                               </button>
@@ -371,7 +403,7 @@ export function UsersPermissionsScreen() {
         <span aria-hidden="true">ⓘ</span>
         {actor.role === 'DUEÑO_PRINCIPAL'
           ? 'El Dueño Principal puede editar su información y gestionar los demás usuarios; sus módulos y estado no se modifican desde aquí.'
-          : 'Con permiso de usuarios puedes editar encargados y Dueños secundarios; el perfil del Principal solo lo puede editar él. Puedes asignar módulos únicamente a otros Dueños secundarios.'}
+          : 'Con permiso de usuarios puedes editar encargados y Dueños secundarios; solo el Dueño Principal puede asignar módulos.'}
         {' '}Los vendedores se registran en Locales y vendedores.
       </p>
 
@@ -390,7 +422,12 @@ export function UsersPermissionsScreen() {
             <UserFormDialog
               actor={actor}
               isSubmitting={isCreating}
+              managedUsers={users}
+              locals={locals}
+              isLoadingLocals={isLoadingLocals}
+              localOptionsError={localOptionsError}
               serverErrors={createErrors}
+              onRetryLocals={() => void reloadLocals()}
               onCancel={closeDialog}
               onSubmit={(values) => void saveUser(values)}
             />
@@ -399,10 +436,23 @@ export function UsersPermissionsScreen() {
             <EditUserDialog
               actor={actor}
               userId={selectedUser.id}
+              managedUsers={users}
+              locals={locals}
+              isLoadingLocals={isLoadingLocals}
+              localOptionsError={localOptionsError}
+              onRetryLocals={() => void reloadLocals()}
               onCancel={closeDialog}
               onSaved={(updated) => void handleUpdatedUser(updated)}
             />
           )
+      )}
+      {userToDeactivate && (
+        <UserStatusConfirmDialog
+          user={userToDeactivate}
+          isSubmitting={pendingUserId === userToDeactivate.id}
+          onCancel={() => setUserToDeactivate(null)}
+          onConfirm={() => void confirmUserDeactivation()}
+        />
       )}
     </section>
   )

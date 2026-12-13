@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../shared/hooks/useAuth'
 import { Toast } from '../../features/identity/components/LoginComponents'
@@ -8,6 +8,18 @@ import { Header } from '../../shared/layout/Header'
 import { Sidebar } from '../../shared/layout/Sidebar'
 import { EmptyState } from '../../shared/layout/EmptyState'
 import { getNavigationModuleByPath, getQuickActions } from '../../shared/layout/navigationConfig'
+import { LocalSelectionProvider } from '../../shared/contexts/LocalSelectionProvider'
+import { NotificationProvider } from '../../shared/notifications/NotificationContext'
+
+const InventoryReminder = lazy(() => import(
+  '../../features/dashboard/components/InventoryReminder'
+).then((module) => ({ default: module.InventoryReminder })))
+const OwnerDashboardScreen = lazy(() => import(
+  '../../features/dashboard/screens/OwnerDashboardScreen'
+).then((module) => ({ default: module.OwnerDashboardScreen })))
+const ManagerDashboardScreen = lazy(() => import(
+  '../../features/dashboard/screens/ManagerDashboardScreen'
+).then((module) => ({ default: module.ManagerDashboardScreen })))
 
 interface DashboardLocationState {
   welcome?: string
@@ -40,39 +52,68 @@ export function DashboardLayout() {
     : activeModule?.label ?? 'Inicio'
 
   return (
-    <div className="dashboard-page">
-      {welcome && <Toast message={welcome} variant="success" />}
-      <div className={`dashboard-shell${isSidebarCollapsed ? ' is-sidebar-collapsed' : ''}`}>
-        <DrawerMobile
-          isOpen={isMobileMenuOpen}
-          onClose={() => setIsMobileMenuOpen(false)}
-        >
-          <Sidebar
-            user={user}
-            isCollapsed={isSidebarCollapsed}
-            isLoggingOut={isLoggingOut}
-            onLogout={() => void endSession('manual')}
-            onNavigate={() => setIsMobileMenuOpen(false)}
-          />
-        </DrawerMobile>
-        <main className="dashboard-main">
-          <Header
-            pageTitle={pageTitle}
-            onToggleSidebar={() => setIsSidebarCollapsed((isCollapsed) => !isCollapsed)}
-            onToggleMobileMenu={() => setIsMobileMenuOpen((isOpen) => !isOpen)}
-            isSidebarCollapsed={isSidebarCollapsed}
-            isMenuOpen={isMobileMenuOpen}
-          />
-          <Outlet />
-        </main>
-      </div>
-    </div>
+    <LocalSelectionProvider enabled={user.role !== 'ENCARGADO'}>
+      <NotificationProvider>
+        <div className="dashboard-page">
+          {welcome && <Toast message={welcome} variant="success" />}
+          <div className={`dashboard-shell${isSidebarCollapsed ? ' is-sidebar-collapsed' : ''}`}>
+            <DrawerMobile
+              isOpen={isMobileMenuOpen}
+              onClose={() => setIsMobileMenuOpen(false)}
+            >
+              <Sidebar
+                user={user}
+                isCollapsed={isSidebarCollapsed}
+                isLoggingOut={isLoggingOut}
+                onLogout={() => void endSession('manual')}
+                onNavigate={() => setIsMobileMenuOpen(false)}
+              />
+            </DrawerMobile>
+            <main className="dashboard-main">
+              <Header
+                pageTitle={pageTitle}
+                onToggleSidebar={() => setIsSidebarCollapsed((isCollapsed) => !isCollapsed)}
+                onToggleMobileMenu={() => setIsMobileMenuOpen((isOpen) => !isOpen)}
+                isSidebarCollapsed={isSidebarCollapsed}
+                isMenuOpen={isMobileMenuOpen}
+              />
+              <Outlet />
+            </main>
+          </div>
+        </div>
+      </NotificationProvider>
+    </LocalSelectionProvider>
   )
 }
 
 export function DashboardPage() {
   const { user } = useAuth()
   if (!user) return null
+
+  if (user.role === 'DUEÑO_PRINCIPAL') {
+    return (
+      <Suspense fallback={(
+        <div className="owner-dashboard-loading" role="status" aria-label="Cargando resumen del negocio">
+          <span /><span /><span /><span />
+        </div>
+      )}>
+        <OwnerDashboardScreen />
+      </Suspense>
+    )
+  }
+
+  if (user.role === 'ENCARGADO') {
+    return (
+      <Suspense fallback={(
+        <div className="owner-dashboard-loading" role="status" aria-label="Cargando resumen de tu local">
+          <span /><span /><span /><span />
+        </div>
+      )}>
+        <ManagerDashboardScreen />
+      </Suspense>
+    )
+  }
+
   const quickActions = getQuickActions(user)
 
   return (
@@ -82,9 +123,7 @@ export function DashboardPage() {
         ? (
           <div className="quick-action-grid">
             {quickActions.map((action) => {
-              const target = user.role === 'ENCARGADO'
-                ? action.managerPath
-                : action.ownerPath
+              const target = action.ownerPath
               if (!target) return null
 
               return (
@@ -101,6 +140,14 @@ export function DashboardPage() {
           </div>
         )
         : <EmptyState message="No tienes acciones rápidas disponibles" />}
+      <Suspense fallback={(
+        <div className="inventory-reminder-widget inventory-reminder-skeleton" role="status" aria-label="Cargando recordatorios">
+          <span />
+          <span />
+        </div>
+      )}>
+        <InventoryReminder />
+      </Suspense>
     </section>
   )
 }

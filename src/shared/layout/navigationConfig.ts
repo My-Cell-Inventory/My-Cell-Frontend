@@ -122,6 +122,14 @@ export function getNavigationModuleByPath(path: string) {
   )) ?? navigationModules.find((module) => (
     module.key === 'identity'
     && path.startsWith(`${routes.owner.modules.identity}/`)
+  )) ?? navigationModules.find((module) => (
+    module.key === 'reports'
+    && (
+      path === routes.owner.modules.profitLossReport
+      || path === routes.owner.modules.damagedBySellerReport
+      || path.startsWith(`${routes.owner.modules.profitLossReport}/`)
+      || path.startsWith(`${routes.owner.modules.damagedBySellerReport}/`)
+    )
   ))
 }
 
@@ -142,7 +150,7 @@ const quickActions: readonly QuickAction[] = [
     label: 'Registrar carga',
     icon: '↥',
     tone: 'blue',
-    ownerPath: routes.owner.modules.inventory,
+    ownerPath: `${routes.owner.modules.inventory}?tab=register`,
   },
   {
     key: 'new-sale',
@@ -186,7 +194,6 @@ const quickActions: readonly QuickAction[] = [
     label: 'Buscar venta',
     icon: '⌕',
     tone: 'light',
-    ownerPath: `${routes.owner.modules.sales}?action=search`,
     managerPath: `${routes.manager.modules.sales}?action=search`,
   },
   {
