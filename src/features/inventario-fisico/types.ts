@@ -1,0 +1,69 @@
+export type PhysicalInventoryResultType = 'charge' | 'favor'
+
+export type PhysicalInventoryField =
+  | 'localId'
+  | 'lines'
+  | 'finalAmount'
+  | 'resultType'
+  | 'observation'
+
+export interface PhysicalInventoryLine {
+  productId: string
+  productName: string
+  systemStock: number
+  averageCost: number
+  countedQuantity: number | null
+}
+
+export interface PhysicalInventoryRequest {
+  localId: string
+  localName: string
+  lines: PhysicalInventoryLine[]
+  finalAmount: number
+  resultType: PhysicalInventoryResultType
+  observation: string
+  damagedUnits: number
+  damagedCost: number
+}
+
+export interface PhysicalInventoryRecord {
+  id: string
+  localId: string
+  localName: string
+  date: string
+  shortageProducts: number
+  surplusProducts: number
+  missingValue: number
+  finalAmount: number
+  resultType: PhysicalInventoryResultType
+  damagedUnits: number
+  damagedCost: number
+  observation: string
+}
+
+export interface PhysicalInventoryTotals {
+  countedProducts: number
+  totalProducts: number
+  shortageProducts: number
+  surplusProducts: number
+  missingValue: number
+}
+
+export class PhysicalInventoryServiceError extends Error {
+  readonly status: number
+  readonly fieldErrors: Partial<Record<PhysicalInventoryField, string>>
+  readonly countErrors: Record<string, string>
+
+  constructor(
+    message: string,
+    status = 500,
+    fieldErrors: Partial<Record<PhysicalInventoryField, string>> = {},
+    countErrors: Record<string, string> = {},
+  ) {
+    super(message)
+    this.name = 'PhysicalInventoryServiceError'
+    this.status = status
+    this.fieldErrors = fieldErrors
+    this.countErrors = countErrors
+  }
+}

@@ -1,0 +1,784 @@
+import { useEffect, useMemo, useState } from 'react'
+import { EmptyState } from '../../../shared/layout/EmptyState'
+import { useAuth } from '../../../shared/hooks/useAuth'
+import { useLocalSelection } from '../../../shared/hooks/useLocalSelection'
+import { useToast } from '../../../shared/ui/toast/useToast'
+import { findDemoAccountByDocument } from '../../identity/demo/demoCredentials'
+import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
+import { LocalesServiceError } from '../../locales/api/localesService'
+import type { LocalRecord } from '../../locales/types'
+import {
+  createPhysicalInventory,
+  listPhysicalInventoryRecords,
+  loadPhysicalInventoryCountData,
+} from '../api/inventariosFisicosService'
+import {
+  PhysicalInventoryServiceError,
+  type PhysicalInventoryField,
+  type PhysicalInventoryLine,
+  type PhysicalInventoryRecord,
+  type PhysicalInventoryRequest,
+} from '../types'
+import { getPhysicalCountDifference, summarizePhysicalCount } from '../utils/physicalInventoryCalculations'
+
+const inventoryPeriodDays = 180
+const noRecords: PhysicalInventoryRecord[] = []
+
+interface ActiveCount {
+  localId: string
+  localName: string
+  lastInventoryDate?: string
+  lines: PhysicalInventoryLine[]
+  damagedUnits: number
+  damagedCost: number
+}
+
+function todayInBogota() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Bogota',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date())
+  const part = (type: Intl.DateTimeFormatPartTypes) => (
+    parts.find((value) => value.type === type)?.value ?? ''
+  )
+  return `${part('year')}-${part('month')}-${part('day')}`
+}
+
+function addDays(value: string, days: number) {
+  const [year, month, day] = value.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10)
+}
+
+function daysBetween(from: string, to: string) {
+  const [fromYear, fromMonth, fromDay] = from.split('-').map(Number)
+  const [toYear, toMonth, toDay] = to.split('-').map(Number)
+  const fromDate = Date.UTC(fromYear, fromMonth - 1, fromDay)
+  const toDate = Date.UTC(toYear, toMonth - 1, toDay)
+  return Math.round((toDate - fromDate) / 86_400_000)
+}
+
+function formatDate(value: string) {
+  const date = new Date(`${value}T12:00:00-05:00`)
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat('es-CO', {
+    timeZone: 'America/Bogota',
+    dateStyle: 'medium',
+  }).format(date)
+}
+
+function formatCurrency(value: number) {
+  return new Intl.NumberFormat('es-CO', {
+    style: 'currency',
+    currency: 'COP',
+    maximumFractionDigits: 0,
+  }).format(value)
+}
+
+function getLatestRecord(records: PhysicalInventoryRecord[], localId: string) {
+  return records
+    .filter((record) => record.localId === localId)
+    .sort((left, right) => right.date.localeCompare(left.date))[0]
+}
+
+function DifferenceBadge({ line }: { line: PhysicalInventoryLine }) {
+  const difference = getPhysicalCountDifference(line)
+  if (difference === null) return <span className="physical-count-status is-pending">Sin contar</span>
+  if (difference < 0) return <span className="physical-count-status is-shortage">Faltan {Math.abs(difference)}</span>
+  if (difference > 0) return <span className="physical-count-status is-surplus">Sobran {difference}</span>
+  return <span className="physical-count-status is-balanced">Cuadra</span>
+}
+
+function getLineInputError(line: PhysicalInventoryLine) {
+  if (line.countedQuantity === null) return undefined
+  if (!Number.isInteger(line.countedQuantity) || line.countedQuantity < 0) {
+    return 'Ingresa una cantidad entera igual o mayor a 0.'
+  }
+  return undefined
+}
+
+function ResultTypeLabel({ record }: { record: PhysicalInventoryRecord }) {
+  return (
+    <span className={`physical-result-badge ${record.resultType === 'charge' ? 'is-shortage' : 'is-balanced'}`}>
+      {record.resultType === 'charge' ? 'A cargo del Encargado' : 'A favor del Encargado'}
+    </span>
+  )
+}
+
+function getDueLabel(lastDate: string | undefined, today: string) {
+  if (!lastDate) return { text: 'Primer inventario pendiente', state: 'is-muted' }
+  const daysUntil = daysBetween(today, addDays(lastDate, inventoryPeriodDays))
+  if (daysUntil < 0) return { text: `Vencido hace ${Math.abs(daysUntil)} días`, state: 'is-shortage' }
+  if (daysUntil <= 15) return { text: daysUntil === 0 ? 'Toca hoy' : `Toca en ${daysUntil} días`, state: 'is-warning' }
+  return { text: `Faltan ${daysUntil} días`, state: 'is-muted' }
+}
+
+function getCountErrorMessage(error: unknown) {
+  if (error instanceof PhysicalInventoryServiceError || error instanceof LocalesServiceError) {
+    return error.message
+  }
+  return 'No fue posible cargar el conteo físico. Intenta de nuevo.'
+}
+
+function physicalInventoryCardLabel(record: PhysicalInventoryRecord) {
+  return `${formatDate(record.date)} · ${record.shortageProducts} faltantes · ${record.surplusProducts} sobrantes`
+}
+
+export function PhysicalCountScreen() {
+  const { user } = useAuth()
+  const {
+    locals,
+    selectedLocalId,
+    isLoadingLocals,
+    localsError,
+    reloadLocals,
+  } = useLocalSelection()
+  const { showToast } = useToast()
+  const demoAccount = user && isDemoAuthEnabled
+    ? findDemoAccountByDocument(user.documentNumber)
+    : undefined
+  const isOwner = user?.role !== 'ENCARGADO'
+  const assignedLocalId = user?.assignedStoreId ?? demoAccount?.assignedStoreId ?? ''
+  const assignedLocalName = user?.assignedStore ?? demoAccount?.assignedStore ?? 'Local asignado'
+  const [records, setRecords] = useState<PhysicalInventoryRecord[]>(noRecords)
+  const [isLoadingHistory, setIsLoadingHistory] = useState(
+    isOwner || Boolean(assignedLocalId),
+  )
+  const [historyError, setHistoryError] = useState(
+    !isOwner && !assignedLocalId
+      ? 'No tienes un local asignado para consultar inventarios físicos.'
+      : '',
+  )
+  const [historyReload, setHistoryReload] = useState(0)
+  const [activeCount, setActiveCount] = useState<ActiveCount | null>(null)
+  const [pendingLocal, setPendingLocal] = useState<Pick<LocalRecord, 'id' | 'name'> | null>(null)
+  const [isLoadingCount, setIsLoadingCount] = useState(false)
+  const [countLoadError, setCountLoadError] = useState('')
+  const [countError, setCountError] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [finalAmount, setFinalAmount] = useState('0')
+  const [resultType, setResultType] = useState<PhysicalInventoryRequest['resultType']>('charge')
+  const [observation, setObservation] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<PhysicalInventoryField, string>>>({})
+  const [countErrors, setCountErrors] = useState<Record<string, string>>({})
+  const [completedRecord, setCompletedRecord] = useState<PhysicalInventoryRecord | null>(null)
+  const today = todayInBogota()
+  const amountValue = Number(finalAmount)
+  const amountInvalid = !Number.isInteger(amountValue) || amountValue < 0
+
+  useEffect(() => {
+    let active = true
+    if (!isOwner && !assignedLocalId) {
+      return () => { active = false }
+    }
+
+    listPhysicalInventoryRecords(isOwner ? undefined : assignedLocalId)
+      .then((loadedRecords) => {
+        if (active) setRecords(loadedRecords)
+      })
+      .catch((error: unknown) => {
+        if (active) setHistoryError(getCountErrorMessage(error))
+      })
+      .finally(() => {
+        if (active) setIsLoadingHistory(false)
+      })
+    return () => { active = false }
+  }, [assignedLocalId, historyReload, isOwner])
+
+  const retryHistory = () => {
+    setHistoryError('')
+    setIsLoadingHistory(true)
+    setHistoryReload((value) => value + 1)
+  }
+
+  const visibleLocals = useMemo(() => {
+    if (!isOwner) return assignedLocalId ? [{ id: assignedLocalId, name: assignedLocalName }] : []
+    return locals
+      .filter((local) => selectedLocalId === 'all' || local.id === selectedLocalId)
+      .map(({ id, name }) => ({ id, name }))
+  }, [assignedLocalId, assignedLocalName, isOwner, locals, selectedLocalId])
+
+  const countTotals = useMemo(
+    () => activeCount ? summarizePhysicalCount(activeCount.lines) : null,
+    [activeCount],
+  )
+
+  const startCount = async (local: Pick<LocalRecord, 'id' | 'name'>) => {
+    const lastInventoryDate = getLatestRecord(records, local.id)?.date
+    setPendingLocal(local)
+    setIsLoadingCount(true)
+    setCountLoadError('')
+    setCountError('')
+    setCompletedRecord(null)
+    try {
+      const countData = await loadPhysicalInventoryCountData(local.id, lastInventoryDate)
+      setActiveCount({
+        localId: local.id,
+        localName: local.name,
+        lastInventoryDate,
+        lines: countData.products.map((product) => ({
+          productId: product.id,
+          productName: product.name,
+          systemStock: product.stockByLocal?.[local.id] ?? 0,
+          averageCost: product.averageCost,
+          countedQuantity: null,
+        })),
+        damagedUnits: countData.damagedUnits,
+        damagedCost: countData.damagedCost,
+      })
+      setFinalAmount('0')
+      setResultType('charge')
+      setObservation('')
+      setFieldErrors({})
+      setCountErrors({})
+    } catch (error) {
+      setCountLoadError(getCountErrorMessage(error))
+    } finally {
+      setIsLoadingCount(false)
+    }
+  }
+
+  const setLineCount = (productId: string, value: string) => {
+    setActiveCount((current) => current && ({
+      ...current,
+      lines: current.lines.map((line) => (
+        line.productId === productId
+          ? { ...line, countedQuantity: value === '' ? null : Number(value) }
+          : line
+      )),
+    }))
+    setCountErrors((current) => ({ ...current, [productId]: '' }))
+    setFieldErrors((current) => ({ ...current, lines: undefined }))
+    setCountError('')
+  }
+
+  const fillExample = () => {
+    setActiveCount((current) => current && ({
+      ...current,
+      lines: current.lines.map((line, index) => {
+        const adjustment = index === 2 ? -5 : index === 4 ? -1 : index === 6 ? 1 : 0
+        return {
+          ...line,
+          countedQuantity: Math.max(0, line.systemStock + adjustment),
+        }
+      }),
+    }))
+    setCountErrors({})
+    setCountError('')
+  }
+
+  const submitCount = async () => {
+    if (
+      !activeCount
+      || isSubmitting
+      || !activeCount.lines.length
+      || activeCount.lines.some((line) => (
+        line.countedQuantity === null
+        || !Number.isInteger(line.countedQuantity)
+        || line.countedQuantity < 0
+      ))
+      || amountInvalid
+    ) {
+      return
+    }
+    setIsSubmitting(true)
+    setCountError('')
+    setFieldErrors({})
+    setCountErrors({})
+    const request: PhysicalInventoryRequest = {
+      ...activeCount,
+      lines: activeCount.lines,
+      finalAmount: amountValue,
+      resultType,
+      observation: observation.trim(),
+    }
+    try {
+      const record = await createPhysicalInventory(request)
+      setRecords((current) => [record, ...current.filter((item) => item.id !== record.id)])
+      setCompletedRecord(record)
+      setActiveCount(null)
+      showToast('Conteo guardado. Inventario cerrado.', 'success')
+    } catch (error) {
+      if (error instanceof PhysicalInventoryServiceError) {
+        setCountError(error.status === 409 ? error.message : '')
+        setFieldErrors(error.fieldErrors)
+        setCountErrors(error.countErrors)
+        if (error.status === 500) {
+          showToast(error.message, 'error', { label: 'Reintentar', onClick: () => { void submitCount() } })
+        } else {
+          showToast(error.message, 'error')
+        }
+      } else {
+        const message = 'No fue posible guardar el inventario físico. Intenta de nuevo.'
+        setCountError(message)
+        showToast(message, 'error', { label: 'Reintentar', onClick: () => { void submitCount() } })
+      }
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  if (!user) return null
+
+  if (isOwner && isLoadingLocals && !locals.length) {
+    return <div className="physical-inventory-loading" role="status">Cargando locales…</div>
+  }
+
+  if (isOwner && localsError) {
+    return (
+      <div className="physical-inventory-empty" role="alert">
+        <EmptyState message={localsError} />
+        <button className="button-secondary" type="button" onClick={() => void reloadLocals()}>
+          Reintentar
+        </button>
+      </div>
+    )
+  }
+
+  if (isLoadingCount) {
+    return (
+      <div className="physical-inventory-loading" role="status" aria-label="Cargando productos del conteo">
+        <span className="spinner" />
+        Cargando productos del local…
+      </div>
+    )
+  }
+
+  if (countLoadError && pendingLocal) {
+    return (
+      <div className="physical-inventory-empty" role="alert">
+        <EmptyState message={countLoadError} />
+        <div className="physical-inventory-actions">
+          <button className="button-secondary" type="button" onClick={() => {
+            setPendingLocal(null)
+            setCountLoadError('')
+          }}>
+            Volver
+          </button>
+          <button className="button-primary" type="button" onClick={() => void startCount(pendingLocal)}>
+            Reintentar
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  if (completedRecord) {
+    return (
+      <section className="physical-inventory-screen">
+        <button className="button-secondary physical-back-button" type="button" onClick={() => setCompletedRecord(null)}>
+          ← Volver a inventarios físicos
+        </button>
+        <section className="sales-activity-panel physical-result-panel" aria-live="polite">
+          <header className="damaged-panel-heading">
+            <h2>Resultado del inventario · {completedRecord.localName}</h2>
+            <p>Conteo guardado el {formatDate(completedRecord.date)}</p>
+          </header>
+          <dl className="physical-result-summary">
+            <div><dt>Productos con faltante</dt><dd>{completedRecord.shortageProducts}</dd></div>
+            <div><dt>Productos con sobrante</dt><dd>{completedRecord.surplusProducts}</dd></div>
+            <div><dt>Valor de faltantes (costo)</dt><dd className="is-shortage">{formatCurrency(completedRecord.missingValue)}</dd></div>
+            <div><dt>Dañados del periodo</dt><dd>{completedRecord.damagedUnits} · {formatCurrency(completedRecord.damagedCost)}</dd></div>
+            <div><dt>Monto final</dt><dd>{formatCurrency(completedRecord.finalAmount)}</dd></div>
+            <div><dt>Resultado</dt><dd><ResultTypeLabel record={completedRecord} /></dd></div>
+            <div className="is-wide"><dt>Observación</dt><dd>{completedRecord.observation || '—'}</dd></div>
+          </dl>
+        </section>
+      </section>
+    )
+  }
+
+  if (activeCount) {
+    const isComplete = activeCount.lines.length > 0 && activeCount.lines.every((line) => (
+      line.countedQuantity !== null
+      && Number.isInteger(line.countedQuantity)
+      && line.countedQuantity >= 0
+    ))
+    const countedProducts = countTotals?.countedProducts ?? 0
+    const totalProducts = countTotals?.totalProducts ?? 0
+    const countProgress = totalProducts ? Math.round((countedProducts / totalProducts) * 100) : 0
+
+    return (
+      <section className="physical-inventory-screen">
+        <div className="physical-count-toolbar">
+          <button className="button-secondary physical-back-button" type="button" onClick={() => setActiveCount(null)}>
+            ← Volver a locales
+          </button>
+          <div className="physical-count-title">
+            <span className="physical-eyebrow">CONTEO EN CURSO</span>
+            <h2>{activeCount.localName}</h2>
+          </div>
+          <div className="physical-progress-card">
+            <div>
+              <strong>{countedProducts} <span>/ {totalProducts}</span></strong>
+              <span>productos contados</span>
+            </div>
+            <div
+              className="physical-progress-track"
+              role="progressbar"
+              aria-label="Progreso del conteo"
+              aria-valuenow={countedProducts}
+              aria-valuemin={0}
+              aria-valuemax={totalProducts}
+            >
+              <span style={{ width: `${countProgress}%` }} />
+            </div>
+          </div>
+        </div>
+
+        <div className="physical-count-layout">
+          <section className="sales-activity-panel physical-count-sheet">
+            <header className="physical-count-sheet-heading">
+              <div>
+                <span className="physical-eyebrow">HOJA DE CONTEO</span>
+                <p>Registra las unidades que encontraste en el local.</p>
+              </div>
+              {isDemoAuthEnabled && (
+                <button className="button-secondary" type="button" onClick={fillExample}>
+                  ✦ Rellenar ejemplo
+                </button>
+              )}
+            </header>
+            {activeCount.lines.length === 0 ? (
+              <div className="physical-inventory-empty">
+                <EmptyState message="No hay productos activos para contar en este local." />
+              </div>
+            ) : (
+              <>
+                <div className="physical-count-table-wrap">
+                  <table className="physical-count-table">
+                    <thead>
+                      <tr><th>Producto</th><th>Stock sistema</th><th>Contado</th><th>Diferencia</th></tr>
+                    </thead>
+                    <tbody>
+                      {activeCount.lines.map((line) => {
+                        const inputError = countErrors[line.productId] || getLineInputError(line)
+                        return (
+                        <tr key={line.productId}>
+                          <td><strong>{line.productName}</strong></td>
+                          <td>{line.systemStock}</td>
+                          <td>
+                            <input
+                              className="physical-count-input"
+                              type="number"
+                              min="0"
+                              step="1"
+                              value={line.countedQuantity ?? ''}
+                              aria-label={`Cantidad contada de ${line.productName}`}
+                              aria-invalid={Boolean(inputError)}
+                              onChange={(event) => setLineCount(line.productId, event.target.value)}
+                              disabled={isSubmitting}
+                            />
+                            {inputError && <small className="form-error" role="alert">{inputError}</small>}
+                          </td>
+                          <td><DifferenceBadge line={line} /></td>
+                        </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="physical-count-cards">
+                  {activeCount.lines.map((line) => {
+                    const inputError = countErrors[line.productId] || getLineInputError(line)
+                    return (
+                      <article className="physical-count-card" key={line.productId}>
+                        <header><strong>{line.productName}</strong><span>Stock: {line.systemStock}</span></header>
+                        <label className="physical-count-card-input">
+                          Contado
+                          <input
+                            className="physical-count-input"
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={line.countedQuantity ?? ''}
+                            aria-label={`Cantidad contada de ${line.productName}`}
+                            aria-invalid={Boolean(inputError)}
+                            onChange={(event) => setLineCount(line.productId, event.target.value)}
+                            disabled={isSubmitting}
+                          />
+                        </label>
+                        {inputError && <small className="form-error" role="alert">{inputError}</small>}
+                        <DifferenceBadge line={line} />
+                      </article>
+                    )
+                  })}
+                </div>
+              </>
+            )}
+          </section>
+
+          <section className="sales-activity-panel physical-count-summary">
+            <div className="physical-summary-heading">
+              <span className="physical-summary-icon" aria-hidden="true">✓</span>
+              <div>
+                <h3>Resumen del conteo</h3>
+                <p>La diferencia se calcula frente al stock del sistema.</p>
+              </div>
+            </div>
+            <dl className="physical-summary-values">
+              <div><dt>Productos con faltante</dt><dd>{countTotals?.shortageProducts ?? 0}</dd></div>
+              <div><dt>Productos con sobrante</dt><dd>{countTotals?.surplusProducts ?? 0}</dd></div>
+              <div><dt>Valor de faltantes (costo)</dt><dd className="is-shortage">{formatCurrency(countTotals?.missingValue ?? 0)}</dd></div>
+              <div><dt>Dañados del periodo</dt><dd>{activeCount.damagedUnits} · {formatCurrency(activeCount.damagedCost)}</dd></div>
+            </dl>
+            <div className="physical-summary-fields">
+              <label className="damaged-field" htmlFor="physical-final-amount">
+                Monto final
+                <input
+                  id="physical-final-amount"
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={finalAmount}
+                  aria-invalid={Boolean(fieldErrors.finalAmount || amountInvalid)}
+                  onChange={(event) => {
+                    setFinalAmount(event.target.value)
+                    setFieldErrors((current) => ({ ...current, finalAmount: undefined }))
+                  }}
+                  disabled={isSubmitting}
+                />
+                <small>El sistema no calcula el cobro ni el porcentaje; escríbelo tú.</small>
+                {fieldErrors.finalAmount && <small className="form-error" role="alert">{fieldErrors.finalAmount}</small>}
+                {amountInvalid && <small className="form-error" role="alert">Ingresa un monto entero igual o mayor a 0.</small>}
+              </label>
+              <label className="damaged-field" htmlFor="physical-result-type">
+                Tipo
+                <select
+                  id="physical-result-type"
+                  value={resultType}
+                  aria-invalid={Boolean(fieldErrors.resultType)}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    if (value !== 'charge' && value !== 'favor') return
+                    setResultType(value)
+                    setFieldErrors((current) => ({ ...current, resultType: undefined }))
+                  }}
+                  disabled={isSubmitting}
+                >
+                  <option value="charge">A cargo del Encargado</option>
+                  <option value="favor">A favor del Encargado (porcentaje pactado)</option>
+                </select>
+                {fieldErrors.resultType && <small className="form-error" role="alert">{fieldErrors.resultType}</small>}
+              </label>
+              <label className="damaged-field" htmlFor="physical-observation">
+                Observación
+                <textarea
+                  id="physical-observation"
+                  rows={2}
+                  maxLength={500}
+                  value={observation}
+                  aria-invalid={Boolean(fieldErrors.observation)}
+                  onChange={(event) => {
+                    setObservation(event.target.value)
+                    setFieldErrors((current) => ({ ...current, observation: undefined }))
+                  }}
+                  disabled={isSubmitting}
+                />
+                {fieldErrors.observation && <small className="form-error" role="alert">{fieldErrors.observation}</small>}
+              </label>
+              {fieldErrors.localId && <p className="physical-count-error" role="alert">{fieldErrors.localId}</p>}
+              {fieldErrors.lines && <p className="physical-count-error" role="alert">{fieldErrors.lines}</p>}
+              {countError && <p className="physical-count-error" role="alert">{countError}</p>}
+              <button
+                className="button-primary physical-close-button"
+                type="button"
+                disabled={!isComplete || amountInvalid || isSubmitting}
+                onClick={() => void submitCount()}
+              >
+                {isSubmitting && <span className="spinner" aria-hidden="true" />}
+                {isSubmitting ? 'Guardando…' : '🔒 Cerrar inventario'}
+              </button>
+              {!isComplete && <p className="physical-count-hint">Cuenta todos los productos para cerrar.</p>}
+            </div>
+          </section>
+        </div>
+      </section>
+    )
+  }
+
+  if (!isOwner) {
+    const localRecords = records.filter((record) => record.localId === assignedLocalId)
+    return (
+      <section className="physical-inventory-screen">
+        <section className="sales-activity-panel physical-history-panel">
+          <header className="damaged-panel-heading">
+            <h2>Resultados de inventario físico · {assignedLocalName}</h2>
+            <p>Los inventarios físicos los realiza el Dueño cada 6 meses.</p>
+          </header>
+          {isLoadingHistory ? (
+            <div className="damaged-skeleton" role="status" aria-label="Cargando historial de inventarios">
+              <span /><span /><span />
+            </div>
+          ) : historyError ? (
+            <div className="physical-inventory-empty" role="alert">
+              <EmptyState message={historyError} />
+              <button className="button-secondary" type="button" onClick={retryHistory}>
+                Reintentar
+              </button>
+            </div>
+          ) : localRecords.length === 0 ? (
+            <div className="physical-inventory-empty"><EmptyState message="Aún no hay inventarios físicos registrados para este local." /></div>
+          ) : (
+            <HistoryRecords records={localRecords} showLocal={false} />
+          )}
+        </section>
+      </section>
+    )
+  }
+
+  const noLocalsMessage = isOwner && visibleLocals.length === 0
+    ? 'No hay locales activos para iniciar un inventario físico.'
+    : ''
+
+  return (
+    <section className="physical-inventory-screen">
+      {countLoadError && (
+        <div className="physical-inventory-inline-error" role="alert">{countLoadError}</div>
+      )}
+      {isLoadingHistory ? (
+        <div className="physical-inventory-loading" role="status">
+          <span className="spinner" />
+          Cargando historial de inventarios…
+        </div>
+      ) : historyError ? (
+        <section className="sales-activity-panel physical-inventory-empty" role="alert">
+          <EmptyState message={historyError} />
+          <button className="button-secondary" type="button" onClick={retryHistory}>
+            Reintentar
+          </button>
+        </section>
+      ) : (
+        <>
+          <header className="physical-overview-heading">
+            <div>
+              <span className="physical-eyebrow">CONTROL DE EXISTENCIAS</span>
+              <h2>Inventario físico</h2>
+              <p>Cuenta los productos en cada local y compáralos con el stock registrado.</p>
+            </div>
+            <div className="physical-period-card">
+              <span aria-hidden="true">↻</span>
+              <div>
+                <strong>Cada 6 meses</strong>
+                <small>Frecuencia recomendada</small>
+              </div>
+            </div>
+          </header>
+          <div className="physical-local-grid">
+            {visibleLocals.map((local) => {
+              const lastRecord = getLatestRecord(records, local.id)
+              const due = getDueLabel(lastRecord?.date, today)
+              return (
+                <article className="sales-activity-panel physical-local-card" key={local.id}>
+                  <span className="physical-local-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                      <path d="M3.75 9.5 12 4l8.25 5.5v9a1.75 1.75 0 0 1-1.75 1.75h-13A1.75 1.75 0 0 1 3.75 18.5v-9Z" />
+                      <path d="M8 20.25v-6.5h8v6.5M8 9.75h.01M12 9.75h.01M16 9.75h.01" />
+                    </svg>
+                  </span>
+                  <div className="physical-local-details">
+                    <h3>{local.name}</h3>
+                    <p>
+                      Último: {lastRecord ? formatDate(lastRecord.date) : 'Sin inventarios'}
+                      {lastRecord && ` · Próximo: ${formatDate(addDays(lastRecord.date, inventoryPeriodDays))}`}
+                    </p>
+                    <span className={`physical-due-badge ${due.state}`}>{due.text}</span>
+                  </div>
+                  <button
+                    className="button-primary physical-start-button"
+                    type="button"
+                    disabled={isLoadingCount || isLoadingHistory}
+                    onClick={() => void startCount(local)}
+                  >
+                    {isLoadingCount && pendingLocal?.id === local.id
+                      ? <><span className="spinner" aria-hidden="true" /> Cargando…</>
+                      : '＋ Iniciar conteo'}
+                  </button>
+                </article>
+              )
+            })}
+          </div>
+          {noLocalsMessage && (
+            <section className="sales-activity-panel physical-inventory-empty">
+              <EmptyState message={noLocalsMessage} />
+            </section>
+          )}
+          <section className="sales-activity-panel physical-history-panel">
+            <header className="damaged-panel-heading physical-history-heading">
+              <div>
+                <h2>Historial de inventarios</h2>
+                <p>Consulta los resultados guardados por local.</p>
+              </div>
+              <span className="physical-history-count">{records.length} {records.length === 1 ? 'registro' : 'registros'}</span>
+            </header>
+            {records.length === 0 ? (
+              <div className="physical-inventory-empty">
+                <EmptyState message="Todavía no hay inventarios físicos registrados." />
+              </div>
+            ) : (
+              <HistoryRecords records={records} showLocal />
+            )}
+          </section>
+        </>
+      )}
+    </section>
+  )
+}
+
+function HistoryRecords({
+  records,
+  showLocal,
+}: {
+  records: PhysicalInventoryRecord[]
+  showLocal: boolean
+}) {
+  return (
+    <>
+      <div className="physical-history-table-wrap">
+        <table className="physical-history-table">
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              {showLocal && <th>Local</th>}
+              <th>Faltantes</th>
+              <th>Sobrantes</th>
+              {showLocal && <th>Valor faltante</th>}
+              <th>Monto final</th>
+              <th>Resultado</th>
+              <th>Observación</th>
+            </tr>
+          </thead>
+          <tbody>
+            {records.map((record) => (
+              <tr key={record.id}>
+                <td>{formatDate(record.date)}</td>
+                {showLocal && <td>{record.localName}</td>}
+                <td>{record.shortageProducts}</td>
+                <td>{record.surplusProducts}</td>
+                {showLocal && <td>{formatCurrency(record.missingValue)}</td>}
+                <td><strong>{formatCurrency(record.finalAmount)}</strong></td>
+                <td><ResultTypeLabel record={record} /></td>
+                <td>{record.observation || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="physical-history-cards">
+        {records.map((record) => (
+          <article className="physical-history-card" key={record.id}>
+            <header><strong>{record.localName}</strong><span>{formatDate(record.date)}</span></header>
+            <p>{physicalInventoryCardLabel(record)}</p>
+            <dl>
+              <div><dt>Valor faltante</dt><dd>{formatCurrency(record.missingValue)}</dd></div>
+              <div><dt>Monto final</dt><dd>{formatCurrency(record.finalAmount)}</dd></div>
+            </dl>
+            <ResultTypeLabel record={record} />
+            <small>{record.observation || 'Sin observación'}</small>
+          </article>
+        ))}
+      </div>
+    </>
+  )
+}

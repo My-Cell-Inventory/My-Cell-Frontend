@@ -296,6 +296,60 @@ export function adjustDemoStock(
   }))
 }
 
+export function reconcileDemoStock(
+  localId: string,
+  counts: Array<{ productId: string; systemStock: number; countedStock: number }>,
+) {
+  const products = readProducts()
+  const countByProduct = new Map<string, { systemStock: number; countedStock: number }>()
+
+  counts.forEach(({ productId, systemStock, countedStock }) => {
+    if (
+      !productId
+      || countByProduct.has(productId)
+      || !Number.isInteger(systemStock)
+      || systemStock < 0
+      || !Number.isInteger(countedStock)
+      || countedStock < 0
+    ) {
+      throw new ProductosServiceError('Las cantidades del conteo físico no son válidas.', 400)
+    }
+    countByProduct.set(productId, { systemStock, countedStock })
+  })
+
+  for (const [productId, count] of countByProduct) {
+    const product = products.find((candidate) => candidate.id === productId)
+    const localStock = product?.stockByLocal?.[localId] ?? 0
+    if (!product || !localId || product.status !== 'active') {
+      throw new ProductosServiceError('Uno de los productos ya no está disponible.', 409)
+    }
+    if (localStock !== count.systemStock) {
+      throw new ProductosServiceError(
+        'El stock cambió desde que iniciaste el conteo. Actualiza el conteo e intenta de nuevo.',
+        409,
+      )
+    }
+    if (product.stockTotal - localStock + count.countedStock < 0) {
+      throw new ProductosServiceError('El stock total del producto no puede ser negativo.', 409)
+    }
+  }
+
+  writeProducts(products.map((product) => {
+    const count = countByProduct.get(product.id)
+    if (!count) return product
+    const quantityDelta = count.countedStock - count.systemStock
+    return {
+      ...product,
+      stockTotal: product.stockTotal + quantityDelta,
+      stockByLocal: {
+        ...product.stockByLocal,
+        [localId]: count.countedStock,
+      },
+      hasMovements: true,
+    }
+  }))
+}
+
 export function reverseDemoStockEntry(
   localId: string,
   lines: Array<{ productId: string; quantity: number; unitCost: number }>,
