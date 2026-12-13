@@ -33,20 +33,36 @@ function isAfterSalesRecord(value: unknown): value is AfterSalesRecord {
 
 function getDemoInitialRecords(): AfterSalesRecord[] {
   const today = currentBogotaDate()
-  return [{
-    id: 'after-sales-demo-1012',
-    type: 'Garantía',
-    saleNumber: '1012',
-    lineIndex: 0,
-    localId: 'demo-local-centro',
-    localName: 'Local Centro',
-    recordedAt: `${addDays(today, -5)}T16:00:00-05:00`,
-    returnedProductName: 'Audífonos Bluetooth TWS Pro',
-    deliveredProductName: 'Audífonos Bluetooth TWS Pro',
-    detail: 'Defecto: no carga el estuche',
-    priceDifference: 0,
-    registeredBy: 'Laura Gómez',
-  }]
+  return [
+    {
+      id: 'after-sales-demo-1012',
+      type: 'Garantía',
+      saleNumber: '1012',
+      lineIndex: 0,
+      localId: 'demo-local-centro',
+      localName: 'Local Centro',
+      recordedAt: `${addDays(today, -5)}T16:00:00-05:00`,
+      returnedProductName: 'Audífonos Bluetooth TWS Pro',
+      deliveredProductName: 'Audífonos Bluetooth TWS Pro',
+      detail: 'Defecto: no carga el estuche',
+      priceDifference: 0,
+      registeredBy: 'Laura Gómez',
+    },
+    {
+      id: 'after-sales-demo-exchange-unicentro',
+      type: 'Cambio',
+      saleNumber: 'DEMO-POSTVENTA-02',
+      lineIndex: 0,
+      localId: 'demo-local-unicentro',
+      localName: 'Local Unicentro',
+      recordedAt: `${addDays(today, -2)}T11:00:00-05:00`,
+      returnedProductName: 'Funda Samsung A54 transparente',
+      deliveredProductName: 'Funda iPhone 14 negra',
+      detail: 'Cambio de producto por referencia diferente',
+      priceDifference: 2100,
+      registeredBy: 'Mateo Díaz',
+    },
+  ]
 }
 
 function readAfterSalesRecords(): AfterSalesRecord[] {
