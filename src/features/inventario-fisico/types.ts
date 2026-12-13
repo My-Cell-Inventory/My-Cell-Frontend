@@ -15,15 +15,29 @@ export interface PhysicalInventoryLine {
   countedQuantity: number | null
 }
 
-export interface PhysicalInventoryRequest {
+export interface PhysicalInventoryCountRequest {
   localId: string
   localName: string
   lines: PhysicalInventoryLine[]
+  damagedUnits: number
+  damagedCost: number
+}
+
+export interface PhysicalInventoryCloseRequest {
   finalAmount: number
   resultType: PhysicalInventoryResultType
   observation: string
-  damagedUnits: number
-  damagedCost: number
+}
+
+export interface PhysicalInventoryRequest
+  extends PhysicalInventoryCountRequest, PhysicalInventoryCloseRequest {}
+
+export interface PhysicalInventoryComparisonLine {
+  productId: string
+  productName: string
+  systemStock: number
+  countedQuantity: number
+  difference: number
 }
 
 export interface PhysicalInventoryRecord {

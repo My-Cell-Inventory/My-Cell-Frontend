@@ -28,7 +28,12 @@ describe('physical inventory demo', () => {
 
   it('closes a complete count, updates local stock and adds the result to history', async () => {
     const { listProducts } = await import('../../productos/api/productosService')
-    const { createPhysicalInventory, listPhysicalInventoryRecords } = await import('./inventariosFisicosService')
+    const {
+      closePhysicalInventory,
+      createPhysicalInventory,
+      getPhysicalInventoryResults,
+      listPhysicalInventoryRecords,
+    } = await import('./inventariosFisicosService')
     const products = await listProducts('demo-local-centro')
     const countable = products.filter((product) => (
       product.status === 'active'
@@ -49,17 +54,44 @@ describe('physical inventory demo', () => {
       }
     })
 
-    const record = await createPhysicalInventory({
+    const countRequest = {
       localId: 'demo-local-centro',
       localName: 'Local Centro',
       lines,
+      damagedUnits: 1,
+      damagedCost: 2500,
+    }
+    const inventoryId = await createPhysicalInventory(countRequest)
+
+    await expect(createPhysicalInventory(countRequest)).rejects.toMatchObject({
+      status: 409,
+      message: 'Ya existe un inventario físico pendiente para este local.',
+    })
+    await expect(listProducts('demo-local-centro')).resolves.toContainEqual(
+      expect.objectContaining({
+        id: 'demo-product-1',
+        stockByLocal: expect.objectContaining({ 'demo-local-centro': 24 }),
+      }),
+    )
+    await expect(listPhysicalInventoryRecords('demo-local-centro')).resolves.not.toContainEqual(
+      expect.objectContaining({ id: inventoryId }),
+    )
+    await expect(getPhysicalInventoryResults(inventoryId)).resolves.toContainEqual(
+      expect.objectContaining({
+        productId: 'demo-product-1',
+        systemStock: 24,
+        countedQuantity: 20,
+        difference: -4,
+      }),
+    )
+
+    await closePhysicalInventory(inventoryId, {
       finalAmount: 7000,
       resultType: 'charge',
       observation: 'Faltante verificado',
-      damagedUnits: 1,
-      damagedCost: 2500,
     })
 
+    const [record] = await listPhysicalInventoryRecords('demo-local-centro')
     expect(record).toMatchObject({
       localId: 'demo-local-centro',
       shortageProducts: 2,
@@ -106,9 +138,6 @@ describe('physical inventory demo', () => {
       localId: 'demo-local-centro',
       localName: 'Local Centro',
       lines,
-      finalAmount: 0,
-      resultType: 'charge',
-      observation: '',
       damagedUnits: 0,
       damagedCost: 0,
     })).rejects.toMatchObject({
