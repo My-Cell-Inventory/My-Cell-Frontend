@@ -3,10 +3,16 @@ import { UserFormDialog } from './UserFormDialog'
 import { useUpdateUser } from '../hooks/useUpdateUser'
 import { useUserDetail } from '../hooks/useUserDetail'
 import type { ManagedUser, UserFormValues } from '../types'
+import type { LocalRecord } from '../../locales/types'
 
 interface EditUserDialogProps {
   actor: AuthUser
   userId: string
+  managedUsers: ManagedUser[]
+  locals: LocalRecord[]
+  isLoadingLocals: boolean
+  localOptionsError: string
+  onRetryLocals: () => void
   onCancel: () => void
   onSaved: (updatedUser: ManagedUser) => void
 }
@@ -95,6 +101,11 @@ function UserDetailError({
 export function EditUserDialog({
   actor,
   userId,
+  managedUsers,
+  locals,
+  isLoadingLocals,
+  localOptionsError,
+  onRetryLocals,
   onCancel,
   onSaved,
 }: EditUserDialogProps) {
@@ -103,7 +114,7 @@ export function EditUserDialog({
 
   const save = async (values: UserFormValues) => {
     if (!user) return
-    const updatedUser = await updateUser(user, values)
+    const updatedUser = await updateUser(user, values, locals)
     if (updatedUser) onSaved(updatedUser)
   }
 
@@ -123,7 +134,12 @@ export function EditUserDialog({
       actor={actor}
       user={user}
       isSubmitting={isSubmitting}
+      managedUsers={managedUsers}
+      locals={locals}
+      isLoadingLocals={isLoadingLocals}
+      localOptionsError={localOptionsError}
       serverErrors={errors}
+      onRetryLocals={onRetryLocals}
       onCancel={onCancel}
       onSubmit={(values) => void save(values)}
     />

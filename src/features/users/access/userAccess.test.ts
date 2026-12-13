@@ -71,12 +71,12 @@ describe('user access rules', () => {
     )).toBe(false)
   })
 
-  it('allows authorized owners to assign modules only to other secondary owners', () => {
+  it('allows only the principal owner to assign modules to other secondary owners', () => {
     expect(canAssignModules(principal, secondaryRecord)).toBe(true)
     expect(canAssignModules(
       { ...secondary, enabledModules: ['identity'] },
       secondaryRecord,
-    )).toBe(true)
+    )).toBe(false)
     expect(canAssignModules(secondary, secondaryRecord)).toBe(false)
     expect(canAssignModules(principal, {
       ...secondaryRecord,

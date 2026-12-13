@@ -17,6 +17,8 @@ export const routes = {
       afterSales: '/owner/after-sales',
       stockControl: '/owner/stock-control',
       reports: '/owner/reports',
+      profitLossReport: '/owner/reports/profit-loss',
+      damagedBySellerReport: '/owner/reports/damaged-by-seller',
       audit: '/owner/audit',
     },
   },
