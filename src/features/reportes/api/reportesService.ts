@@ -9,6 +9,7 @@ import { listDamagedRecords } from '../../danados/api/danadosService'
 import { listAfterSalesRecords } from '../../postventa/api/postventaService'
 import type {
   ReportLocalSummary,
+  DamagedBySellerResult,
   LowStockReportProduct,
   ProfitLossProduct,
   ProfitLossReportResult,
@@ -200,6 +201,102 @@ export async function getLowStockReport(
   } catch (error) {
     if (error instanceof ReportesServiceError) throw error
     throw getError(error, 'No fue posible cargar el reporte de stock bajo. Intenta de nuevo.')
+  }
+}
+
+export async function getDamagedBySellerReport(
+  localIds: string[],
+  from: string,
+  to: string,
+): Promise<DamagedBySellerResult> {
+  if (!from || !to || from > to) {
+    throw new ReportesServiceError('Selecciona un rango de fechas válido.', 400)
+  }
+  if (!localIds.length) return { sellers: [], totalUnits: 0, totalCost: 0 }
+
+  if (isDemoAuthEnabled) {
+    const [damages, products] = await Promise.all([
+      Promise.all(localIds.map((localId) => listDamagedRecords(localId, from, to))),
+      listProducts('all'),
+    ])
+    const sellerMap = new Map<string, ReportSellerDamage>()
+    for (const record of damages.flat()) {
+      const product = products.find((item) => item.id === record.productId)
+      const current = sellerMap.get(record.sellerId) ?? {
+        sellerId: record.sellerId,
+        sellerName: record.sellerName,
+        units: 0,
+        lossAtCost: 0,
+      }
+      current.units += record.quantity
+      current.lossAtCost += record.quantity * (product?.averageCost ?? 0)
+      sellerMap.set(record.sellerId, current)
+    }
+    const sellers = [...sellerMap.values()].sort((left, right) => right.lossAtCost - left.lossAtCost)
+    return {
+      sellers,
+      totalUnits: sellers.reduce((sum, seller) => sum + seller.units, 0),
+      totalCost: sellers.reduce((sum, seller) => sum + seller.lossAtCost, 0),
+    }
+  }
+
+  try {
+    const responses = await Promise.all(localIds.map(async (localId) => {
+      const { data } = await http.get<unknown>('/reportes/danados-por-vendedor', {
+        params: { desde: from, hasta: to, local: localId },
+        mycellSkipGlobalErrorToast: true,
+      })
+      if (!Array.isArray(data)) {
+        throw new ReportesServiceError('La respuesta del reporte de dañados por vendedor no tiene un formato válido.')
+      }
+      return data.map((value): ReportSellerDamage => {
+        if (!isRecord(value)) {
+          throw new ReportesServiceError('La respuesta del reporte de dañados por vendedor no tiene un formato válido.')
+        }
+        const seller = value.vendedor
+        const sellerId = value.id_vendedor ?? value.id
+          ?? (typeof seller === 'string' ? seller : undefined)
+        const sellerName = typeof seller === 'string'
+          ? seller
+          : typeof value.nombre_vendedor === 'string'
+            ? value.nombre_vendedor
+            : isRecord(seller) && typeof seller.nombre === 'string'
+              ? seller.nombre
+              : undefined
+        const units = numberValue(value.total_danados)
+        const lossAtCost = numberValue(value.costo_total)
+        if (
+          (typeof sellerId !== 'string' && typeof sellerId !== 'number')
+          || !sellerName
+          || units === undefined
+          || lossAtCost === undefined
+        ) {
+          throw new ReportesServiceError('El reporte de dañados por vendedor tiene registros incompletos.')
+        }
+        return {
+          sellerId: String(sellerId),
+          sellerName,
+          units,
+          lossAtCost,
+        }
+      })
+    }))
+    const sellerMap = new Map<string, ReportSellerDamage>()
+    for (const seller of responses.flat()) {
+      const current = sellerMap.get(seller.sellerId) ?? { ...seller, units: 0, lossAtCost: 0 }
+      current.units += seller.units
+      current.lossAtCost += seller.lossAtCost
+      sellerMap.set(seller.sellerId, current)
+    }
+    const sellers = [...sellerMap.values()].sort((left, right) => right.lossAtCost - left.lossAtCost)
+    return {
+      sellers,
+      totalUnits: sellers.reduce((sum, seller) => sum + seller.units, 0),
+      totalCost: sellers.reduce((sum, seller) => sum + seller.lossAtCost, 0),
+    }
+  } catch (error) {
+    if (error instanceof ReportesServiceError) throw error
+    throw getError(error, 'No fue posible cargar el reporte de dañados por vendedor. Intenta de nuevo.')
   }
 }
 

@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { http } from '../../../shared/services/http'
-import { getLowStockReport, getProfitLossReport, getStockReport } from './reportesService'
+import {
+  getDamagedBySellerReport,
+  getLowStockReport,
+  getProfitLossReport,
+  getStockReport,
+} from './reportesService'
 
 vi.mock('../../../shared/services/http', () => ({
   http: {
@@ -106,6 +111,78 @@ describe('reports stock API', () => {
     await expect(getLowStockReport(['local-1'])).rejects.toMatchObject({
       status: 500,
       message: 'No fue posible cargar el reporte de stock bajo. Intenta de nuevo.',
+    })
+  })
+
+  it('aggregates damaged seller records across selected locals', async () => {
+    vi.mocked(http.get)
+      .mockResolvedValueOnce({
+        data: [{
+          id_vendedor: 9,
+          vendedor: 'Kevin Arango',
+          total_danados: 2,
+          costo_total: 50000,
+        }],
+      } as never)
+      .mockResolvedValueOnce({
+        data: [{
+          id_vendedor: 9,
+          vendedor: 'Kevin Arango',
+          total_danados: 1,
+          costo_total: 25000,
+        }],
+      } as never)
+
+    await expect(getDamagedBySellerReport(
+      ['local-1', 'local-2'],
+      '2026-12-01',
+      '2026-12-13',
+    )).resolves.toEqual({
+      sellers: [{
+        sellerId: '9',
+        sellerName: 'Kevin Arango',
+        units: 3,
+        lossAtCost: 75000,
+      }],
+      totalUnits: 3,
+      totalCost: 75000,
+    })
+    expect(http.get).toHaveBeenNthCalledWith(1, '/reportes/danados-por-vendedor', {
+      params: { desde: '2026-12-01', hasta: '2026-12-13', local: 'local-1' },
+      mycellSkipGlobalErrorToast: true,
+    })
+    expect(http.get).toHaveBeenNthCalledWith(2, '/reportes/danados-por-vendedor', {
+      params: { desde: '2026-12-01', hasta: '2026-12-13', local: 'local-2' },
+      mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('rejects invalid damaged-by-seller date ranges', async () => {
+    await expect(getDamagedBySellerReport(
+      ['local-1'],
+      '2026-12-13',
+      '2026-12-01',
+    )).rejects.toMatchObject({
+      status: 400,
+      message: 'Selecciona un rango de fechas válido.',
+    })
+    expect(http.get).not.toHaveBeenCalled()
+  })
+
+  it('maps damaged-by-seller server errors to retryable report errors', async () => {
+    vi.mocked(http.get).mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 500, data: { detail: 'Internal' } },
+      config: { method: 'get', url: '/reportes/danados-por-vendedor' },
+    })
+
+    await expect(getDamagedBySellerReport(
+      ['local-1'],
+      '2026-12-01',
+      '2026-12-13',
+    )).rejects.toMatchObject({
+      status: 500,
+      message: 'No fue posible cargar el reporte de dañados por vendedor. Intenta de nuevo.',
     })
   })
 

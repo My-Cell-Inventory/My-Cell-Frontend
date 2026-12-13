@@ -75,5 +75,6 @@ describe('navigation configuration', () => {
 
   it('maps report subroutes to the reports permission', () => {
     expect(getNavigationModuleByPath('/owner/reports/profit-loss')?.key).toBe('reports')
+    expect(getNavigationModuleByPath('/owner/reports/damaged-by-seller')?.key).toBe('reports')
   })
 })

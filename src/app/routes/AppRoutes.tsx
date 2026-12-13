@@ -35,6 +35,9 @@ const ReportsScreen = lazy(() => import(
 const ProfitLossReportScreen = lazy(() => import(
   '../../features/reportes/screens/ProfitLossReportScreen'
 ).then((module) => ({ default: module.ProfitLossReportScreen })))
+const DamagedBySellerScreen = lazy(() => import(
+  '../../features/reportes/screens/DamagedBySellerScreen'
+).then((module) => ({ default: module.DamagedBySellerScreen })))
 
 function SalesRoute() {
   return (
@@ -84,6 +87,14 @@ function ProfitLossReportRoute() {
   )
 }
 
+function DamagedBySellerReportRoute() {
+  return (
+    <Suspense fallback={<div className="inventory-loading-fallback" role="status">Cargando dañados por vendedor…</div>}>
+      <DamagedBySellerScreen />
+    </Suspense>
+  )
+}
+
 const ownerRoles: readonly AuthRole[] = ['DUEÑO_PRINCIPAL', 'DUEÑO_SECUNDARIO']
 const managerRoles: readonly AuthRole[] = ['ENCARGADO']
 
@@ -123,6 +134,7 @@ export function AppRoutes() {
             <Route path={routes.owner.modules.stockControl} element={<DamagedRoute />} />
             <Route path={routes.owner.modules.reports} element={<ReportsRoute />} />
             <Route path={routes.owner.modules.profitLossReport} element={<ProfitLossReportRoute />} />
+            <Route path={routes.owner.modules.damagedBySellerReport} element={<DamagedBySellerReportRoute />} />
             <Route
               path={routes.owner.userModules}
               element={<Navigate to={routes.owner.modules.identity} replace />}

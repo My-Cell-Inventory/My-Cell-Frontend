@@ -1,10 +1,12 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { EmptyState } from '../../../shared/layout/EmptyState'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { useLocalSelection } from '../../../shared/hooks/useLocalSelection'
 import { useToast } from '../../../shared/ui/toast/useToast'
 import { useLowStockReport } from '../hooks/useLowStockReport'
 import { useReports } from '../hooks/useReports'
+import { routes } from '../../../shared/constants/routes'
 
 function todayInBogota() {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -50,6 +52,7 @@ function csvCell(value: unknown) {
 }
 
 export function ReportsScreen() {
+  const navigate = useNavigate()
   const { user } = useAuth()
   const { showToast } = useToast()
   const localSelection = useLocalSelection()
@@ -339,7 +342,16 @@ export function ReportsScreen() {
             </section>
 
             <section className="reports-panel reports-seller-table">
-              <header><h2>Dañados por vendedor</h2></header>
+              <header className="reports-panel-heading-action">
+                <h2>Dañados por vendedor</h2>
+                <button
+                  className="button-secondary"
+                  type="button"
+                  onClick={() => navigate(routes.owner.modules.damagedBySellerReport)}
+                >
+                  Ver detalle
+                </button>
+              </header>
               {report.damagedBySeller.length === 0 ? (
                 <EmptyState message="Sin dañados registrados." />
               ) : (

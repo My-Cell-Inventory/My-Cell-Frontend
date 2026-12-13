@@ -9990,6 +9990,67 @@ input:focus-visible {
   font-size: 10px;
 }
 
+.reports-panel > .reports-panel-heading-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.reports-panel-heading-action .button-secondary {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 10px;
+}
+
+.damaged-by-seller-kpis {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.damaged-by-seller-skeleton {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.damaged-by-seller-table .reports-table-wrap tfoot {
+  color: var(--color-text);
+  background: var(--color-page);
+  font-weight: 800;
+}
+
+.damaged-by-seller-table .reports-table-wrap tfoot th {
+  border-top: 1px solid var(--color-border);
+  font-size: 10px;
+  text-transform: none;
+}
+
+.damaged-by-seller-cards {
+  display: none;
+}
+
+.damaged-by-seller-cards article {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+}
+
+.damaged-by-seller-cards article span {
+  color: var(--color-muted);
+  font-size: 10px;
+}
+
+.damaged-by-seller-cards article b {
+  color: var(--color-error);
+  font-size: 12px;
+}
+
+.damaged-by-seller-cards .damaged-by-seller-card-total {
+  background: var(--color-page);
+  font-weight: 800;
+}
+
 .reports-local-list {
   display: grid;
   gap: 18px;
@@ -10244,6 +10305,28 @@ input:focus-visible {
   .reports-post-sales,
   .reports-stock {
     overflow: visible;
+  }
+
+  .damaged-by-seller-page .reports-heading {
+    flex-direction: row;
+  }
+
+  .damaged-by-seller-kpis {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .damaged-by-seller-skeleton {
+    grid-template-columns: 1fr;
+  }
+
+  .damaged-by-seller-table .reports-table-wrap {
+    display: none;
+  }
+
+  .damaged-by-seller-cards {
+    display: grid;
+    gap: 8px;
+    padding: 10px;
   }
 
   .reports-low-stock .reports-table-wrap {

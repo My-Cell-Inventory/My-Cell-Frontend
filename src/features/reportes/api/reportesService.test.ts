@@ -84,6 +84,28 @@ describe('reports service demo', () => {
     expect(report.productsWithoutMovement.length).toBeGreaterThan(0)
   })
 
+  it('groups demo damaged products by seller and totals units and cost', async () => {
+    const { getDamagedBySellerReport } = await import('./reportesService')
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Bogota',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date())
+    const [year, month, day] = today.split('-').map(Number)
+    const from = new Date(Date.UTC(year, month - 1, day - 7)).toISOString().slice(0, 10)
+
+    const report = await getDamagedBySellerReport(
+      ['demo-local-centro', 'demo-local-unicentro'],
+      from,
+      today,
+    )
+
+    expect(report.sellers.length).toBeGreaterThan(0)
+    expect(report.totalUnits).toBe(report.sellers.reduce((sum, seller) => sum + seller.units, 0))
+    expect(report.totalCost).toBe(report.sellers.reduce((sum, seller) => sum + seller.lossAtCost, 0))
+  })
+
   it('lists stock by local and calculates inventory value', async () => {
     const { getStockReport } = await import('./reportesService')
     const report = await getStockReport(

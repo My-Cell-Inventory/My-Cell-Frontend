@@ -68,6 +68,12 @@ export interface ReportSellerDamage {
   lossAtCost: number
 }
 
+export interface DamagedBySellerResult {
+  sellers: ReportSellerDamage[]
+  totalUnits: number
+  totalCost: number
+}
+
 export interface ReportPostSale {
   id: string
   date: string
