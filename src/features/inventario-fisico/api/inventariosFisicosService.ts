@@ -12,6 +12,9 @@ import type { ProductRecord } from '../../productos/types'
 import {
   PhysicalInventoryServiceError,
   type PhysicalInventoryField,
+  type PhysicalInventoryCloseRequest,
+  type PhysicalInventoryComparisonLine,
+  type PhysicalInventoryCountRequest,
   type PhysicalInventoryLine,
   type PhysicalInventoryManagerResult,
   type PhysicalInventoryReminder,
@@ -22,6 +25,13 @@ import {
 import { summarizePhysicalCount } from '../utils/physicalInventoryCalculations'
 
 const storageKey = 'mycell_demo_physical_inventories'
+const draftsStorageKey = 'mycell_demo_physical_inventory_drafts'
+
+interface DemoPhysicalInventoryDraft {
+  id: string
+  date: string
+  request: PhysicalInventoryCountRequest
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
@@ -108,6 +118,28 @@ function isPhysicalInventoryRecord(value: unknown): value is PhysicalInventoryRe
     && typeof value.observation === 'string'
 }
 
+function isDemoPhysicalInventoryDraft(value: unknown): value is DemoPhysicalInventoryDraft {
+  if (!isRecord(value) || typeof value.id !== 'string' || typeof value.date !== 'string') return false
+  const request = value.request
+  if (!isRecord(request) || !Array.isArray(request.lines)) return false
+  return typeof request.localId === 'string'
+    && typeof request.localName === 'string'
+    && Number.isInteger(request.damagedUnits)
+    && typeof request.damagedCost === 'number'
+    && Number.isFinite(request.damagedCost)
+    && request.damagedCost >= 0
+    && request.lines.every((line) => (
+      isRecord(line)
+      && typeof line.productId === 'string'
+      && typeof line.productName === 'string'
+      && Number.isInteger(line.systemStock)
+      && Number.isInteger(line.countedQuantity)
+      && typeof line.averageCost === 'number'
+      && Number.isFinite(line.averageCost)
+      && line.averageCost >= 0
+    ))
+}
+
 function readDemoRecords() {
   let stored: string | null
   try {
@@ -123,6 +155,31 @@ function readDemoRecords() {
     throw new PhysicalInventoryServiceError('El historial de inventarios físicos tiene un formato no válido.')
   }
   throw new PhysicalInventoryServiceError('El historial de inventarios físicos tiene un formato no válido.')
+}
+
+function readDemoDrafts() {
+  let stored: string | null
+  try {
+    stored = localStorage.getItem(draftsStorageKey)
+  } catch {
+    throw new PhysicalInventoryServiceError('No fue posible leer el conteo físico pendiente.')
+  }
+  if (!stored) return []
+  try {
+    const parsed: unknown = JSON.parse(stored)
+    if (Array.isArray(parsed) && parsed.every(isDemoPhysicalInventoryDraft)) return parsed
+  } catch {
+    throw new PhysicalInventoryServiceError('El conteo físico pendiente tiene un formato no válido.')
+  }
+  throw new PhysicalInventoryServiceError('El conteo físico pendiente tiene un formato no válido.')
+}
+
+function writeDemoDrafts(drafts: DemoPhysicalInventoryDraft[]) {
+  try {
+    localStorage.setItem(draftsStorageKey, JSON.stringify(drafts))
+  } catch {
+    throw new PhysicalInventoryServiceError('No fue posible guardar el conteo físico pendiente.')
+  }
 }
 
 function writeDemoRecords(records: PhysicalInventoryRecord[]) {
@@ -169,8 +226,8 @@ function mapApiInventoryRecord(value: unknown): PhysicalInventoryRecord {
   const shortages = nonNegativeInteger(value.faltantes ?? value.productos_faltantes)
   const surpluses = nonNegativeInteger(value.sobrantes ?? value.productos_sobrantes)
   const missingValue = nonNegativeNumber(value.valor_faltante ?? value.valor_faltantes)
-  const finalAmount = nonNegativeNumber(value.monto_final)
-  const resultType = mapApiResultType(value.tipo_resultado)
+  const finalAmount = nonNegativeNumber(value.monto_resultante ?? value.monto_final)
+  const resultType = mapApiResultType(value.sentido ?? value.tipo_resultado)
   const damagedUnits = nonNegativeInteger(value.danados_periodo ?? 0)
   const damagedCost = nonNegativeNumber(value.valor_danados ?? 0)
   const observation = value.observacion
@@ -212,7 +269,7 @@ function mapApiInventoryRecord(value: unknown): PhysicalInventoryRecord {
 function mapApiError(
   error: unknown,
   fallback: string,
-  request?: PhysicalInventoryRequest,
+  request?: PhysicalInventoryCountRequest,
 ) {
   if (!axios.isAxiosError(error)) return new PhysicalInventoryServiceError(fallback)
 
@@ -238,7 +295,9 @@ function mapApiError(
     id_local: 'localId',
     lineas: 'lines',
     monto_final: 'finalAmount',
+    monto_resultante: 'finalAmount',
     tipo_resultado: 'resultType',
+    sentido: 'resultType',
     observacion: 'observation',
   }
   const fieldErrors: Partial<Record<PhysicalInventoryField, string>> = {}
@@ -271,7 +330,7 @@ function mapApiError(
   )
 }
 
-function validateRequest(request: PhysicalInventoryRequest) {
+function validateCountRequest(request: PhysicalInventoryCountRequest) {
   const fieldErrors: Partial<Record<PhysicalInventoryField, string>> = {}
   const countErrors: Record<string, string> = {}
   if (!request.localId) fieldErrors.localId = 'Selecciona un local.'
@@ -295,15 +354,6 @@ function validateRequest(request: PhysicalInventoryRequest) {
   ))) {
     fieldErrors.lines = 'El conteo contiene productos repetidos.'
   }
-  if (!Number.isInteger(request.finalAmount) || request.finalAmount < 0) {
-    fieldErrors.finalAmount = 'Ingresa un monto entero igual o mayor a 0.'
-  }
-  if (request.resultType !== 'charge' && request.resultType !== 'favor') {
-    fieldErrors.resultType = 'Selecciona el tipo de resultado.'
-  }
-  if (request.observation.length > 500) {
-    fieldErrors.observation = 'La observación no puede superar 500 caracteres.'
-  }
   if (
     !Number.isInteger(request.damagedUnits)
     || request.damagedUnits < 0
@@ -318,6 +368,26 @@ function validateRequest(request: PhysicalInventoryRequest) {
       400,
       fieldErrors,
       countErrors,
+    )
+  }
+}
+
+function validateCloseRequest(request: PhysicalInventoryCloseRequest) {
+  const fieldErrors: Partial<Record<PhysicalInventoryField, string>> = {}
+  if (!Number.isInteger(request.finalAmount) || request.finalAmount < 0) {
+    fieldErrors.finalAmount = 'Ingresa un monto entero igual o mayor a 0.'
+  }
+  if (request.resultType !== 'charge' && request.resultType !== 'favor') {
+    fieldErrors.resultType = 'Selecciona el tipo de resultado.'
+  }
+  if (request.observation.length > 500) {
+    fieldErrors.observation = 'La observación no puede superar 500 caracteres.'
+  }
+  if (Object.keys(fieldErrors).length) {
+    throw new PhysicalInventoryServiceError(
+      Object.values(fieldErrors)[0] ?? 'Revisa los datos del cierre.',
+      400,
+      fieldErrors,
     )
   }
 }
@@ -352,7 +422,7 @@ function countableProducts(products: ProductRecord[], localId: string) {
 }
 
 function validateDemoCount(
-  request: PhysicalInventoryRequest,
+  request: PhysicalInventoryCountRequest,
   products: ProductRecord[],
 ) {
   const eligible = countableProducts(products, request.localId)
@@ -380,25 +450,59 @@ function validateDemoCount(
   }
 }
 
-async function createDemoInventory(request: PhysicalInventoryRequest) {
+async function loadDemoProducts(localId: string) {
   let products: ProductRecord[]
   try {
-    products = await listProducts(request.localId)
+    products = await listProducts(localId)
   } catch (error) {
     if (error instanceof ProductosServiceError) {
       throw new PhysicalInventoryServiceError(error.message, error.status)
     }
     throw new PhysicalInventoryServiceError('No fue posible cargar el stock para verificar el conteo.')
   }
-  validateDemoCount(request, products)
+  return products
+}
 
-  const previousRecords = readDemoRecords()
-  const record = createRecord(
+async function createDemoInventory(request: PhysicalInventoryCountRequest) {
+  const drafts = readDemoDrafts()
+  if (drafts.some((draft) => draft.request.localId === request.localId)) {
+    throw new PhysicalInventoryServiceError(
+      'Ya existe un inventario físico pendiente para este local.',
+      409,
+    )
+  }
+  const products = await loadDemoProducts(request.localId)
+  validateDemoCount(request, products)
+  const draft: DemoPhysicalInventoryDraft = {
+    id: `physical-inventory-${request.localId}-${Date.now()}`,
+    date: currentDateInBogota(),
     request,
-    `physical-inventory-${request.localId}-${Date.now()}`,
-  )
+  }
+  writeDemoDrafts([draft, ...drafts])
+  return draft.id
+}
+
+async function closeDemoInventory(
+  inventoryId: string,
+  closeRequest: PhysicalInventoryCloseRequest,
+) {
+  const drafts = readDemoDrafts()
+  const draft = drafts.find((item) => item.id === inventoryId)
+  if (!draft) {
+    throw new PhysicalInventoryServiceError('No se encontró un inventario pendiente para cerrar.', 404)
+  }
+  validateCloseRequest(closeRequest)
+  const products = await loadDemoProducts(draft.request.localId)
+  validateDemoCount(draft.request, products)
+  const request: PhysicalInventoryRequest = {
+    ...draft.request,
+    ...closeRequest,
+  }
+  const previousRecords = readDemoRecords()
+  const record = createRecord(request, draft.id, draft.date)
   writeDemoRecords([record, ...previousRecords])
   try {
+    writeDemoDrafts(drafts.filter((item) => item.id !== inventoryId))
     reconcileDemoStock(request.localId, request.lines.map((line) => ({
       productId: line.productId,
       systemStock: line.systemStock,
@@ -406,9 +510,11 @@ async function createDemoInventory(request: PhysicalInventoryRequest) {
     })))
   } catch (error) {
     writeDemoRecords(previousRecords)
+    writeDemoDrafts(drafts)
     if (error instanceof ProductosServiceError) {
       throw new PhysicalInventoryServiceError(error.message, error.status)
     }
+    if (error instanceof PhysicalInventoryServiceError) throw error
     throw new PhysicalInventoryServiceError(
       error instanceof Error ? error.message : 'No fue posible actualizar el stock del inventario.',
     )
@@ -504,6 +610,55 @@ function mapApiManagerResult(value: unknown): PhysicalInventoryManagerResult | n
     ...(shortageProducts !== undefined ? { shortageProducts } : {}),
     ...(surplusProducts !== undefined ? { surplusProducts } : {}),
   }
+}
+
+function mapApiComparisonLine(value: unknown, index: number): PhysicalInventoryComparisonLine {
+  if (!isRecord(value)) {
+    throw new PhysicalInventoryServiceError('Una línea de resultados no tiene un formato válido.')
+  }
+  const product = isRecord(value.producto) ? value.producto : {}
+  const productName = typeof value.producto === 'string'
+    ? value.producto.trim()
+    : typeof product.nombre === 'string'
+      ? product.nombre.trim()
+      : typeof product.name === 'string'
+        ? product.name.trim()
+        : ''
+  const rawProductId = value.id_producto ?? product.id_producto ?? product.id ?? productName
+  const systemStock = nonNegativeInteger(value.stock_sistema)
+  const countedQuantity = nonNegativeInteger(value.cantidad_contada)
+  const difference = value.diferencia
+
+  if (
+    !productName
+    || (typeof rawProductId !== 'string' && typeof rawProductId !== 'number')
+    || systemStock === undefined
+    || countedQuantity === undefined
+    || typeof difference !== 'number'
+    || !Number.isInteger(difference)
+  ) {
+    throw new PhysicalInventoryServiceError(`La comparación del producto ${index + 1} tiene datos incompletos.`)
+  }
+
+  return {
+    productId: String(rawProductId),
+    productName,
+    systemStock,
+    countedQuantity,
+    difference,
+  }
+}
+
+function mapApiComparisonResults(value: unknown): PhysicalInventoryComparisonLine[] {
+  const rows = Array.isArray(value)
+    ? value
+    : isRecord(value) && Array.isArray(value.resultados)
+      ? value.resultados
+      : undefined
+  if (!rows) {
+    throw new PhysicalInventoryServiceError('La respuesta de resultados del inventario no tiene un formato válido.')
+  }
+  return rows.map(mapApiComparisonLine)
 }
 
 function mapApiInventoryReminder(value: unknown): PhysicalInventoryReminder {
@@ -619,10 +774,43 @@ export async function getManagerPhysicalInventoryResult(
   }
 }
 
+export async function getPhysicalInventoryResults(
+  inventoryId: string,
+): Promise<PhysicalInventoryComparisonLine[]> {
+  if (!inventoryId) {
+    throw new PhysicalInventoryServiceError('No se indicó el inventario físico que se debe consultar.', 400)
+  }
+
+  if (isDemoAuthEnabled) {
+    const draft = readDemoDrafts().find((item) => item.id === inventoryId)
+    if (!draft) {
+      throw new PhysicalInventoryServiceError('No se encontró el conteo físico pendiente.', 404)
+    }
+    return draft.request.lines.map((line) => ({
+      productId: line.productId,
+      productName: line.productName,
+      systemStock: line.systemStock,
+      countedQuantity: getCountedStock(line),
+      difference: getCountedStock(line) - line.systemStock,
+    }))
+  }
+
+  try {
+    const { data } = await http.get<unknown>(
+      `/inventarios-fisicos/${encodeURIComponent(inventoryId)}/resultados`,
+      { mycellSkipGlobalErrorToast: true },
+    )
+    return mapApiComparisonResults(data)
+  } catch (error) {
+    if (error instanceof PhysicalInventoryServiceError) throw error
+    throw mapApiError(error, 'No fue posible cargar los resultados del inventario físico.')
+  }
+}
+
 export async function createPhysicalInventory(
-  request: PhysicalInventoryRequest,
-): Promise<PhysicalInventoryRecord> {
-  validateRequest(request)
+  request: PhysicalInventoryCountRequest,
+): Promise<string> {
+  validateCountRequest(request)
   if (isDemoAuthEnabled) return createDemoInventory(request)
 
   try {
@@ -632,24 +820,50 @@ export async function createPhysicalInventory(
         id_producto: line.productId,
         cantidad_contada: getCountedStock(line),
       })),
-      monto_final: request.finalAmount,
-      tipo_resultado: request.resultType,
-      observacion: request.observation.trim(),
     }, { mycellSkipGlobalErrorToast: true })
-    const id = isRecord(data) && (
-      typeof data.id_inventario_fisico === 'string'
-      || typeof data.id_inventario_fisico === 'number'
-    )
-      ? String(data.id_inventario_fisico)
-      : `physical-inventory-${request.localId}-${Date.now()}`
-    return createRecord(request, id)
+    const rawId = isRecord(data) ? data.id_inventario_fisico ?? data.id : undefined
+    if (typeof rawId !== 'string' && typeof rawId !== 'number') {
+      throw new PhysicalInventoryServiceError(
+        'El conteo se guardó, pero la respuesta no incluyó el identificador del inventario.',
+        502,
+      )
+    }
+    return String(rawId)
   } catch (error) {
     if (error instanceof PhysicalInventoryServiceError) throw error
     throw mapApiError(
-      error,
-      'No fue posible guardar el inventario físico. Intenta de nuevo.',
+      error, 'No fue posible guardar el conteo del inventario físico. Intenta de nuevo.',
       request,
     )
+  }
+}
+
+export async function closePhysicalInventory(
+  inventoryId: string,
+  request: PhysicalInventoryCloseRequest,
+): Promise<void> {
+  if (!inventoryId) {
+    throw new PhysicalInventoryServiceError('No se indicó el inventario físico que se debe cerrar.', 400)
+  }
+  validateCloseRequest(request)
+  if (isDemoAuthEnabled) {
+    await closeDemoInventory(inventoryId, request)
+    return
+  }
+
+  try {
+    await http.patch<unknown>(
+      `/inventarios-fisicos/${encodeURIComponent(inventoryId)}/cerrar`,
+      {
+        monto_resultante: request.finalAmount,
+        sentido: request.resultType === 'charge' ? 'cargo' : 'favor',
+        observacion: request.observation.trim(),
+      },
+      { mycellSkipGlobalErrorToast: true },
+    )
+  } catch (error) {
+    if (error instanceof PhysicalInventoryServiceError) throw error
+    throw mapApiError(error, 'No fue posible cerrar el inventario físico. Intenta de nuevo.')
   }
 }
 

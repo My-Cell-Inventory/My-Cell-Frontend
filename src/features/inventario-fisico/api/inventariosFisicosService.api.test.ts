@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { http } from '../../../shared/services/http'
 import {
+  closePhysicalInventory,
   createPhysicalInventory,
   getManagerPhysicalInventoryResult,
+  getPhysicalInventoryResults,
   listPhysicalInventoryRecords,
   listUpcomingPhysicalInventoryReminders,
 } from './inventariosFisicosService'
@@ -11,6 +13,7 @@ vi.mock('../../../shared/services/http', () => ({
   http: {
     get: vi.fn(),
     post: vi.fn(),
+    patch: vi.fn(),
   },
 }))
 
@@ -18,7 +21,7 @@ vi.mock('../../identity/demo/isDemoAuthEnabled', () => ({
   isDemoAuthEnabled: false,
 }))
 
-const request = {
+const countRequest = {
   localId: 'local-1',
   localName: 'Local Centro',
   lines: [{
@@ -28,11 +31,13 @@ const request = {
     averageCost: 2500,
     countedQuantity: 8,
   }],
+  damagedUnits: 1,
+  damagedCost: 2500,
+}
+const closeRequest = {
   finalAmount: 7000,
   resultType: 'charge' as const,
   observation: 'Faltante confirmado',
-  damagedUnits: 1,
-  damagedCost: 2500,
 }
 
 function apiError(status: number, data: unknown) {
@@ -84,6 +89,31 @@ describe('physical inventory API', () => {
       params: { local: 'local-1' },
       mycellSkipGlobalErrorToast: true,
     })
+  })
+
+  it('maps the close contract fields in owner history', async () => {
+    vi.mocked(http.get).mockResolvedValueOnce({
+      data: [{
+        id_inventario_fisico: 20,
+        id_local: 1,
+        nombre_local: 'Local Centro',
+        fecha: '2026-12-10',
+        faltantes: 1,
+        sobrantes: 0,
+        valor_faltante: 5000,
+        monto_resultante: 7000,
+        sentido: 'cargo',
+        observacion: 'Faltante confirmado',
+      }],
+    } as never)
+
+    await expect(listPhysicalInventoryRecords('local-1')).resolves.toContainEqual(
+      expect.objectContaining({
+        id: '20',
+        finalAmount: 7000,
+        resultType: 'charge',
+      }),
+    )
   })
 
   it('loads the manager result without returning product costs', async () => {
@@ -173,26 +203,71 @@ describe('physical inventory API', () => {
     })
   })
 
-  it('posts the counted lines and settlement details, excluding the stock snapshot', async () => {
+  it('posts only the local and counted quantities and returns the created inventory id', async () => {
     vi.mocked(http.post).mockResolvedValueOnce({
       data: { id_inventario_fisico: 21 },
     } as never)
 
-    await expect(createPhysicalInventory(request)).resolves.toMatchObject({
-      localId: 'local-1',
-      localName: 'Local Centro',
-      shortageProducts: 1,
-      missingValue: 5000,
-      finalAmount: 7000,
-      resultType: 'charge',
-    })
+    await expect(createPhysicalInventory(countRequest)).resolves.toBe('21')
     expect(http.post).toHaveBeenCalledWith('/inventarios-fisicos', {
       id_local: 'local-1',
       lineas: [{ id_producto: 'product-1', cantidad_contada: 8 }],
-      monto_final: 7000,
-      tipo_resultado: 'charge',
-      observacion: 'Faltante confirmado',
     }, { mycellSkipGlobalErrorToast: true })
+  })
+
+  it('does not fabricate an id when the API fails to return one', async () => {
+    vi.mocked(http.post).mockResolvedValueOnce({ data: { ok: true } } as never)
+
+    await expect(createPhysicalInventory(countRequest)).rejects.toMatchObject({
+      status: 502,
+      message: 'El conteo se guardó, pero la respuesta no incluyó el identificador del inventario.',
+    })
+  })
+
+  it('loads comparisons from the results endpoint for the created inventory', async () => {
+    vi.mocked(http.get).mockResolvedValueOnce({
+      data: [{
+        producto: 'Funda iPhone',
+        stock_sistema: 10,
+        cantidad_contada: 8,
+        diferencia: -2,
+      }],
+    } as never)
+
+    await expect(getPhysicalInventoryResults('21')).resolves.toEqual([{
+      productId: 'Funda iPhone',
+      productName: 'Funda iPhone',
+      systemStock: 10,
+      countedQuantity: 8,
+      difference: -2,
+    }])
+    expect(http.get).toHaveBeenCalledWith('/inventarios-fisicos/21/resultados', {
+      mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('surfaces comparison server errors for retry in the results step', async () => {
+    vi.mocked(http.get).mockRejectedValueOnce(apiError(500, { detail: 'Internal error' }) as never)
+
+    await expect(getPhysicalInventoryResults('21')).rejects.toMatchObject({
+      status: 500,
+      message: 'No fue posible cargar los resultados del inventario físico.',
+    })
+  })
+
+  it('patches the close details using the HU contract', async () => {
+    vi.mocked(http.patch).mockResolvedValueOnce({ data: { ok: true } } as never)
+
+    await expect(closePhysicalInventory('21', closeRequest)).resolves.toBeUndefined()
+    expect(http.patch).toHaveBeenCalledWith(
+      '/inventarios-fisicos/21/cerrar',
+      {
+        monto_resultante: 7000,
+        sentido: 'cargo',
+        observacion: 'Faltante confirmado',
+      },
+      { mycellSkipGlobalErrorToast: true },
+    )
   })
 
   it('maps bad-request fields to the corresponding count input', async () => {
@@ -200,7 +275,7 @@ describe('physical inventory API', () => {
       errors: [{ loc: ['body', 'lineas', 0, 'cantidad_contada'], msg: 'Ingresa una cantidad válida.' }],
     }) as never)
 
-    await expect(createPhysicalInventory(request)).rejects.toMatchObject({
+    await expect(createPhysicalInventory(countRequest)).rejects.toMatchObject({
       status: 400,
       countErrors: { 'product-1': 'Ingresa una cantidad válida.' },
     })
@@ -210,7 +285,7 @@ describe('physical inventory API', () => {
     vi.mocked(http.post).mockRejectedValueOnce(apiError(409, {
       detail: 'Ya existe un conteo abierto.',
     }) as never)
-    await expect(createPhysicalInventory(request)).rejects.toMatchObject({
+    await expect(createPhysicalInventory(countRequest)).rejects.toMatchObject({
       status: 409,
       message: 'Ya existe un conteo abierto.',
     })
@@ -218,9 +293,35 @@ describe('physical inventory API', () => {
     vi.mocked(http.post).mockRejectedValueOnce(apiError(500, {
       detail: 'Internal error',
     }) as never)
-    await expect(createPhysicalInventory(request)).rejects.toMatchObject({
+    await expect(createPhysicalInventory(countRequest)).rejects.toMatchObject({
       status: 500,
-      message: 'No fue posible guardar el inventario físico. Intenta de nuevo.',
+      message: 'No fue posible guardar el conteo del inventario físico. Intenta de nuevo.',
+    })
+  })
+
+  it('maps closure validation errors and conflicts without changing the count request', async () => {
+    vi.mocked(http.patch).mockRejectedValueOnce(apiError(400, {
+      errors: [{ loc: ['body', 'monto_resultante'], msg: 'Monto obligatorio.' }],
+    }) as never)
+    await expect(closePhysicalInventory('21', closeRequest)).rejects.toMatchObject({
+      status: 400,
+      fieldErrors: { finalAmount: 'Monto obligatorio.' },
+    })
+
+    vi.mocked(http.patch).mockRejectedValueOnce(apiError(409, {
+      detail: 'El inventario ya fue cerrado.',
+    }) as never)
+    await expect(closePhysicalInventory('21', closeRequest)).rejects.toMatchObject({
+      status: 409,
+      message: 'El inventario ya fue cerrado.',
+    })
+
+    vi.mocked(http.patch).mockRejectedValueOnce(apiError(500, {
+      detail: 'Internal error',
+    }) as never)
+    await expect(closePhysicalInventory('21', closeRequest)).rejects.toMatchObject({
+      status: 500,
+      message: 'No fue posible cerrar el inventario físico. Intenta de nuevo.',
     })
   })
 })

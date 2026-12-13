@@ -8,13 +8,18 @@ import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
 import { LocalesServiceError } from '../../locales/api/localesService'
 import type { LocalRecord } from '../../locales/types'
 import {
+  closePhysicalInventory,
   createPhysicalInventory,
   getManagerPhysicalInventoryResult,
+  getPhysicalInventoryResults,
   listPhysicalInventoryRecords,
   loadPhysicalInventoryCountData,
 } from '../api/inventariosFisicosService'
 import {
   PhysicalInventoryServiceError,
+  type PhysicalInventoryCloseRequest,
+  type PhysicalInventoryComparisonLine,
+  type PhysicalInventoryCountRequest,
   type PhysicalInventoryField,
   type PhysicalInventoryLine,
   type PhysicalInventoryManagerResult,
@@ -26,13 +31,14 @@ import { getPhysicalCountDifference, summarizePhysicalCount } from '../utils/phy
 const inventoryPeriodDays = 180
 const noRecords: PhysicalInventoryRecord[] = []
 
-interface ActiveCount {
-  localId: string
-  localName: string
+interface ActiveCount extends PhysicalInventoryCountRequest {
   lastInventoryDate?: string
-  lines: PhysicalInventoryLine[]
-  damagedUnits: number
-  damagedCost: number
+}
+
+interface ComparisonLoadState {
+  key: string
+  lines: PhysicalInventoryComparisonLine[]
+  error: string
 }
 
 function todayInBogota() {
@@ -89,6 +95,16 @@ function DifferenceBadge({ line }: { line: PhysicalInventoryLine }) {
   if (difference === null) return <span className="physical-count-status is-pending">Sin contar</span>
   if (difference < 0) return <span className="physical-count-status is-shortage">Faltan {Math.abs(difference)}</span>
   if (difference > 0) return <span className="physical-count-status is-surplus">Sobran {difference}</span>
+  return <span className="physical-count-status is-balanced">Cuadra</span>
+}
+
+function ComparisonBadge({ line }: { line: PhysicalInventoryComparisonLine }) {
+  if (line.difference < 0) {
+    return <span className="physical-count-status is-shortage">Faltan {Math.abs(line.difference)}</span>
+  }
+  if (line.difference > 0) {
+    return <span className="physical-count-status is-surplus">Sobran {line.difference}</span>
+  }
   return <span className="physical-count-status is-balanced">Cuadra</span>
 }
 
@@ -195,15 +211,22 @@ export function PhysicalCountScreen() {
   const [countLoadError, setCountLoadError] = useState('')
   const [countError, setCountError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [finalAmount, setFinalAmount] = useState('0')
-  const [resultType, setResultType] = useState<PhysicalInventoryRequest['resultType']>('charge')
+  const [isClosing, setIsClosing] = useState(false)
+  const [createdInventoryId, setCreatedInventoryId] = useState('')
+  const [submittedCount, setSubmittedCount] = useState<ActiveCount | null>(null)
+  const [comparisonLoadState, setComparisonLoadState] = useState<ComparisonLoadState | null>(null)
+  const [comparisonReload, setComparisonReload] = useState(0)
+  const [workflowStep, setWorkflowStep] = useState<'results' | 'close'>('results')
+  const [closeError, setCloseError] = useState('')
+  const [finalAmount, setFinalAmount] = useState('')
+  const [resultType, setResultType] = useState<PhysicalInventoryCloseRequest['resultType']>('charge')
   const [observation, setObservation] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<PhysicalInventoryField, string>>>({})
   const [countErrors, setCountErrors] = useState<Record<string, string>>({})
   const [completedRecord, setCompletedRecord] = useState<PhysicalInventoryRecord | null>(null)
   const today = todayInBogota()
   const amountValue = Number(finalAmount)
-  const amountInvalid = !Number.isInteger(amountValue) || amountValue < 0
+  const amountInvalid = !finalAmount.trim() || !Number.isInteger(amountValue) || amountValue < 0
 
   useEffect(() => {
     let active = true
@@ -241,11 +264,39 @@ export function PhysicalCountScreen() {
     return () => { active = false }
   }, [assignedLocalId, historyReload, isOwner, showToast])
 
+  const comparisonRequestKey = `${createdInventoryId}:${comparisonReload}`
+  const currentComparison = comparisonLoadState?.key === comparisonRequestKey
+    ? comparisonLoadState
+    : null
+
+  useEffect(() => {
+    if (!createdInventoryId) return
+    let active = true
+    void getPhysicalInventoryResults(createdInventoryId)
+      .then((lines) => {
+        if (active) {
+          setComparisonLoadState({ key: comparisonRequestKey, lines, error: '' })
+        }
+      })
+      .catch((error: unknown) => {
+        if (!active) return
+        const message = error instanceof Error
+          ? error.message
+          : 'No fue posible cargar los resultados del inventario físico.'
+        setComparisonLoadState({ key: comparisonRequestKey, lines: [], error: message })
+      })
+    return () => { active = false }
+  }, [comparisonRequestKey, createdInventoryId])
+
   const retryHistory = () => {
     setHistoryError('')
     setHistoryErrorStatus(null)
     setIsLoadingHistory(true)
     setHistoryReload((value) => value + 1)
+  }
+
+  const retryComparison = () => {
+    setComparisonReload((value) => value + 1)
   }
 
   const visibleLocals = useMemo(() => {
@@ -283,7 +334,13 @@ export function PhysicalCountScreen() {
         damagedUnits: countData.damagedUnits,
         damagedCost: countData.damagedCost,
       })
-      setFinalAmount('0')
+      setCreatedInventoryId('')
+      setSubmittedCount(null)
+      setComparisonLoadState(null)
+      setComparisonReload(0)
+      setWorkflowStep('results')
+      setCloseError('')
+      setFinalAmount('')
       setResultType('charge')
       setObservation('')
       setFieldErrors({})
@@ -334,7 +391,6 @@ export function PhysicalCountScreen() {
         || !Number.isInteger(line.countedQuantity)
         || line.countedQuantity < 0
       ))
-      || amountInvalid
     ) {
       return
     }
@@ -342,19 +398,18 @@ export function PhysicalCountScreen() {
     setCountError('')
     setFieldErrors({})
     setCountErrors({})
-    const request: PhysicalInventoryRequest = {
-      ...activeCount,
-      lines: activeCount.lines,
-      finalAmount: amountValue,
-      resultType,
-      observation: observation.trim(),
-    }
     try {
-      const record = await createPhysicalInventory(request)
-      setRecords((current) => [record, ...current.filter((item) => item.id !== record.id)])
-      setCompletedRecord(record)
+      const inventoryId = await createPhysicalInventory(activeCount)
+      setSubmittedCount(activeCount)
+      setCreatedInventoryId(inventoryId)
+      setComparisonLoadState(null)
+      setComparisonReload(0)
+      setWorkflowStep('results')
+      setFinalAmount('')
+      setResultType('charge')
+      setObservation('')
       setActiveCount(null)
-      showToast('Conteo guardado. Inventario cerrado.', 'success')
+      showToast('Conteo guardado', 'success')
     } catch (error) {
       if (error instanceof PhysicalInventoryServiceError) {
         setCountError(error.status === 409 ? error.message : '')
@@ -372,6 +427,86 @@ export function PhysicalCountScreen() {
       }
     } finally {
       setIsSubmitting(false)
+    }
+  }
+
+  const submitClose = async () => {
+    if (
+      !createdInventoryId
+      || !submittedCount
+      || !currentComparison
+      || currentComparison.error
+      || amountInvalid
+      || isClosing
+    ) {
+      return
+    }
+
+    const closeRequest: PhysicalInventoryCloseRequest = {
+      finalAmount: amountValue,
+      resultType,
+      observation: observation.trim(),
+    }
+    setIsClosing(true)
+    setCloseError('')
+    setFieldErrors({})
+    try {
+      await closePhysicalInventory(createdInventoryId, closeRequest)
+      const resultByProduct = new Map(
+        currentComparison.lines.map((line) => [line.productId, line]),
+      )
+      const completedLines = submittedCount.lines.map((line) => {
+        const result = resultByProduct.get(line.productId)
+        return result
+          ? {
+              ...line,
+              systemStock: result.systemStock,
+              countedQuantity: result.countedQuantity,
+            }
+          : line
+      })
+      const completedRequest: PhysicalInventoryRequest = {
+        ...submittedCount,
+        ...closeRequest,
+        lines: completedLines,
+      }
+      const totals = summarizePhysicalCount(completedLines)
+      const record: PhysicalInventoryRecord = {
+        id: createdInventoryId,
+        localId: completedRequest.localId,
+        localName: completedRequest.localName,
+        date: today,
+        shortageProducts: totals.shortageProducts,
+        surplusProducts: totals.surplusProducts,
+        missingValue: totals.missingValue,
+        finalAmount: completedRequest.finalAmount,
+        resultType: completedRequest.resultType,
+        damagedUnits: completedRequest.damagedUnits,
+        damagedCost: completedRequest.damagedCost,
+        observation: completedRequest.observation.trim(),
+      }
+      setRecords((current) => [record, ...current.filter((item) => item.id !== record.id)])
+      setCompletedRecord(record)
+      setCreatedInventoryId('')
+      setSubmittedCount(null)
+      setComparisonLoadState(null)
+      showToast('Inventario cerrado', 'success')
+    } catch (error) {
+      if (error instanceof PhysicalInventoryServiceError) {
+        setFieldErrors(error.fieldErrors)
+        setCloseError(error.status === 409 ? error.message : '')
+        if (error.status === 500) {
+          showToast(error.message, 'error', { label: 'Reintentar', onClick: () => { void submitClose() } })
+        } else {
+          showToast(error.message, 'error')
+        }
+      } else {
+        const message = 'No fue posible cerrar el inventario físico. Intenta de nuevo.'
+        setCloseError(message)
+        showToast(message, 'error', { label: 'Reintentar', onClick: () => { void submitClose() } })
+      }
+    } finally {
+      setIsClosing(false)
     }
   }
 
@@ -441,6 +576,208 @@ export function PhysicalCountScreen() {
             <div className="is-wide"><dt>Observación</dt><dd>{completedRecord.observation || '—'}</dd></div>
           </dl>
         </section>
+      </section>
+    )
+  }
+
+  if (createdInventoryId && submittedCount) {
+    if (!currentComparison) {
+      return (
+        <div className="damaged-skeleton" role="status" aria-label="Cargando resultados del conteo">
+          <span /><span /><span />
+        </div>
+      )
+    }
+
+    if (currentComparison.error) {
+      return (
+        <div className="physical-inventory-empty" role="alert">
+          <EmptyState message={currentComparison.error} />
+          <button className="button-secondary" type="button" onClick={retryComparison}>
+            Reintentar
+          </button>
+        </div>
+      )
+    }
+
+    const comparisonLines = currentComparison.lines
+    const hasDifferences = comparisonLines.some((line) => line.difference !== 0)
+    const shortageProducts = comparisonLines.filter((line) => line.difference < 0).length
+    const surplusProducts = comparisonLines.filter((line) => line.difference > 0).length
+
+    if (workflowStep === 'results') {
+      return (
+        <section className="physical-inventory-screen">
+          <header className="physical-overview-heading">
+            <div>
+              <span className="physical-eyebrow">RESULTADOS DEL CONTEO</span>
+              <h2>{submittedCount.localName}</h2>
+              <p>Compara las cantidades contadas con el stock registrado.</p>
+            </div>
+            <span className="physical-count-progress">{comparisonLines.length} productos comparados</span>
+          </header>
+          <section className="sales-activity-panel physical-count-sheet">
+            <header className="physical-count-sheet-heading">
+              <div>
+                <span className="physical-eyebrow">CONTEO VS. STOCK DEL SISTEMA</span>
+                <p>Revisa las diferencias antes de registrar el cierre.</p>
+              </div>
+            </header>
+            {!hasDifferences ? (
+              <div className="physical-inventory-empty">
+                <EmptyState message="Inventario cuadrado" />
+              </div>
+            ) : (
+              <>
+                <div className="physical-count-table-wrap">
+                  <table className="physical-count-table">
+                    <thead>
+                      <tr><th>Producto</th><th>Stock sistema</th><th>Contado</th><th>Diferencia</th></tr>
+                    </thead>
+                    <tbody>
+                      {comparisonLines.map((line) => (
+                        <tr key={line.productId}>
+                          <td><strong>{line.productName}</strong></td>
+                          <td>{line.systemStock}</td>
+                          <td>{line.countedQuantity}</td>
+                          <td><ComparisonBadge line={line} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="physical-count-cards">
+                  {comparisonLines.map((line) => (
+                    <article className="physical-count-card" key={line.productId}>
+                      <header>
+                        <strong>{line.productName}</strong>
+                        <span>Stock: {line.systemStock}</span>
+                      </header>
+                      <span>Contado: {line.countedQuantity}</span>
+                      <ComparisonBadge line={line} />
+                    </article>
+                  ))}
+                </div>
+              </>
+            )}
+          </section>
+          <button
+            className="button-primary physical-close-button"
+            type="button"
+            onClick={() => setWorkflowStep('close')}
+          >
+            Continuar al cierre
+          </button>
+        </section>
+      )
+    }
+
+    return (
+      <section className="physical-inventory-screen">
+        <header className="physical-count-toolbar">
+          <button
+            className="button-secondary physical-back-button"
+            type="button"
+            onClick={() => setWorkflowStep('results')}
+          >
+            ← Volver a resultados
+          </button>
+          <div className="physical-count-title">
+            <span className="physical-eyebrow">CIERRE DEL INVENTARIO</span>
+            <h2>{submittedCount.localName}</h2>
+          </div>
+        </header>
+        <div className="physical-count-layout">
+          <section className="sales-activity-panel physical-count-summary">
+            <div className="physical-summary-heading">
+              <span className="physical-summary-icon" aria-hidden="true">✓</span>
+              <div>
+                <h3>Resumen de resultados</h3>
+                <p>Los datos provienen de la comparación del servidor.</p>
+              </div>
+            </div>
+            <dl className="physical-summary-values">
+              <div><dt>Productos con faltante</dt><dd>{shortageProducts}</dd></div>
+              <div><dt>Productos con sobrante</dt><dd>{surplusProducts}</dd></div>
+              <div className="is-wide"><dt>Productos comparados</dt><dd>{comparisonLines.length}</dd></div>
+            </dl>
+          </section>
+          <section className="sales-activity-panel physical-count-summary">
+            <div className="physical-summary-heading">
+              <span className="physical-summary-icon" aria-hidden="true">▣</span>
+              <div>
+                <h3>Registrar cierre</h3>
+                <p>El inventario queda guardado en el historial al cerrarlo.</p>
+              </div>
+            </div>
+            <div className="physical-summary-fields">
+              <label className="damaged-field" htmlFor="physical-final-amount">
+                Monto resultante
+                <input
+                  id="physical-final-amount"
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={finalAmount}
+                  aria-invalid={Boolean(fieldErrors.finalAmount || amountInvalid)}
+                  onChange={(event) => {
+                    setFinalAmount(event.target.value)
+                    setFieldErrors((current) => ({ ...current, finalAmount: undefined }))
+                  }}
+                  disabled={isClosing}
+                />
+                <small>Ingresa el monto correspondiente al resultado.</small>
+                {fieldErrors.finalAmount && <small className="form-error" role="alert">{fieldErrors.finalAmount}</small>}
+                {amountInvalid && <small className="form-error" role="alert">Ingresa un monto entero igual o mayor a 0.</small>}
+              </label>
+              <label className="damaged-field" htmlFor="physical-result-type">
+                Sentido
+                <select
+                  id="physical-result-type"
+                  value={resultType}
+                  aria-invalid={Boolean(fieldErrors.resultType)}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    if (value !== 'charge' && value !== 'favor') return
+                    setResultType(value)
+                    setFieldErrors((current) => ({ ...current, resultType: undefined }))
+                  }}
+                  disabled={isClosing}
+                >
+                  <option value="charge">A cargo del Encargado</option>
+                  <option value="favor">A favor del Encargado (porcentaje pactado)</option>
+                </select>
+                {fieldErrors.resultType && <small className="form-error" role="alert">{fieldErrors.resultType}</small>}
+              </label>
+              <label className="damaged-field" htmlFor="physical-observation">
+                Observación
+                <textarea
+                  id="physical-observation"
+                  rows={2}
+                  maxLength={500}
+                  value={observation}
+                  aria-invalid={Boolean(fieldErrors.observation)}
+                  onChange={(event) => {
+                    setObservation(event.target.value)
+                    setFieldErrors((current) => ({ ...current, observation: undefined }))
+                  }}
+                  disabled={isClosing}
+                />
+                {fieldErrors.observation && <small className="form-error" role="alert">{fieldErrors.observation}</small>}
+              </label>
+              {closeError && <p className="physical-count-error" role="alert">{closeError}</p>}
+              <button
+                className="button-primary physical-close-button"
+                type="button"
+                disabled={amountInvalid || isClosing}
+                onClick={() => void submitClose()}
+              >
+                {isClosing && <span className="spinner" aria-hidden="true" />}
+                {isClosing ? 'Cerrando…' : 'Cerrar inventario'}
+              </button>
+            </div>
+          </section>
+        </div>
       </section>
     )
   }
@@ -579,75 +916,19 @@ export function PhysicalCountScreen() {
               <div><dt>Valor de faltantes (costo)</dt><dd className="is-shortage">{formatCurrency(countTotals?.missingValue ?? 0)}</dd></div>
               <div><dt>Dañados del periodo</dt><dd>{activeCount.damagedUnits} · {formatCurrency(activeCount.damagedCost)}</dd></div>
             </dl>
-            <div className="physical-summary-fields">
-              <label className="damaged-field" htmlFor="physical-final-amount">
-                Monto final
-                <input
-                  id="physical-final-amount"
-                  type="number"
-                  min="0"
-                  step="1"
-                  value={finalAmount}
-                  aria-invalid={Boolean(fieldErrors.finalAmount || amountInvalid)}
-                  onChange={(event) => {
-                    setFinalAmount(event.target.value)
-                    setFieldErrors((current) => ({ ...current, finalAmount: undefined }))
-                  }}
-                  disabled={isSubmitting}
-                />
-                <small>El sistema no calcula el cobro ni el porcentaje; escríbelo tú.</small>
-                {fieldErrors.finalAmount && <small className="form-error" role="alert">{fieldErrors.finalAmount}</small>}
-                {amountInvalid && <small className="form-error" role="alert">Ingresa un monto entero igual o mayor a 0.</small>}
-              </label>
-              <label className="damaged-field" htmlFor="physical-result-type">
-                Tipo
-                <select
-                  id="physical-result-type"
-                  value={resultType}
-                  aria-invalid={Boolean(fieldErrors.resultType)}
-                  onChange={(event) => {
-                    const value = event.target.value
-                    if (value !== 'charge' && value !== 'favor') return
-                    setResultType(value)
-                    setFieldErrors((current) => ({ ...current, resultType: undefined }))
-                  }}
-                  disabled={isSubmitting}
-                >
-                  <option value="charge">A cargo del Encargado</option>
-                  <option value="favor">A favor del Encargado (porcentaje pactado)</option>
-                </select>
-                {fieldErrors.resultType && <small className="form-error" role="alert">{fieldErrors.resultType}</small>}
-              </label>
-              <label className="damaged-field" htmlFor="physical-observation">
-                Observación
-                <textarea
-                  id="physical-observation"
-                  rows={2}
-                  maxLength={500}
-                  value={observation}
-                  aria-invalid={Boolean(fieldErrors.observation)}
-                  onChange={(event) => {
-                    setObservation(event.target.value)
-                    setFieldErrors((current) => ({ ...current, observation: undefined }))
-                  }}
-                  disabled={isSubmitting}
-                />
-                {fieldErrors.observation && <small className="form-error" role="alert">{fieldErrors.observation}</small>}
-              </label>
-              {fieldErrors.localId && <p className="physical-count-error" role="alert">{fieldErrors.localId}</p>}
-              {fieldErrors.lines && <p className="physical-count-error" role="alert">{fieldErrors.lines}</p>}
-              {countError && <p className="physical-count-error" role="alert">{countError}</p>}
-              <button
-                className="button-primary physical-close-button"
-                type="button"
-                disabled={!isComplete || amountInvalid || isSubmitting}
-                onClick={() => void submitCount()}
-              >
-                {isSubmitting && <span className="spinner" aria-hidden="true" />}
-                {isSubmitting ? 'Guardando…' : '🔒 Cerrar inventario'}
-              </button>
-              {!isComplete && <p className="physical-count-hint">Cuenta todos los productos para cerrar.</p>}
-            </div>
+            {fieldErrors.localId && <p className="physical-count-error" role="alert">{fieldErrors.localId}</p>}
+            {fieldErrors.lines && <p className="physical-count-error" role="alert">{fieldErrors.lines}</p>}
+            {countError && <p className="physical-count-error" role="alert">{countError}</p>}
+            <button
+              className="button-primary physical-close-button"
+              type="button"
+              disabled={!isComplete || isSubmitting}
+              onClick={() => void submitCount()}
+            >
+              {isSubmitting && <span className="spinner" aria-hidden="true" />}
+              {isSubmitting ? 'Guardando…' : 'Guardar conteo'}
+            </button>
+            {!isComplete && <p className="physical-count-hint">Cuenta todos los productos para guardar el conteo.</p>}
           </section>
         </div>
       </section>
