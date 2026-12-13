@@ -11,6 +11,7 @@ export interface ManagedUser {
   role: AuthRole
   enabledModules: string[]
   assignedStore: string | null
+  assignedStoreId?: string
   status: ManagedUserStatus
 }
 
@@ -22,6 +23,7 @@ export interface UserFormValues {
   role: Exclude<AuthRole, 'DUEÑO_PRINCIPAL'>
   enabledModules: string[]
   assignedStore: string
+  assignedStoreId?: string
   acceptedAge: boolean
 }
 
@@ -102,8 +104,6 @@ export const permissionModules: readonly PermissionModule[] = [
     moduleKeys: ['audit'],
   },
 ]
-
-export const demoStores = ['Local Centro', 'Local Unicentro']
 
 export const managerModules = [
   'catalog',

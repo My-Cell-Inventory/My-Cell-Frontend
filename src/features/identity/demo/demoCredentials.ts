@@ -55,6 +55,8 @@ export const demoAccounts: DemoAccount[] = [
     displayRole: 'Encargado',
     role: 'ENCARGADO',
     enabledModules: ['catalog', 'sales', 'cash', 'after-sales', 'stock-control'],
+    assignedStore: 'Local Centro',
+    assignedStoreId: 'demo-local-centro',
   },
 ]
 

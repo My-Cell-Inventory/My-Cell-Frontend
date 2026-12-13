@@ -28,13 +28,7 @@ export function canChangeManagedUserStatus(actor: AuthUser, target: ManagedUser)
 }
 
 export function canAssignModules(actor: AuthUser, target: ManagedUser) {
-  const canManageModuleAssignments = actor.role === 'DUEÑO_PRINCIPAL'
-    || (
-      actor.role === 'DUEÑO_SECUNDARIO'
-      && actor.enabledModules.includes('identity')
-    )
-
-  return canManageModuleAssignments
+  return actor.role === 'DUEÑO_PRINCIPAL'
     && actor.id !== target.id
     && target.role === 'DUEÑO_SECUNDARIO'
 }
