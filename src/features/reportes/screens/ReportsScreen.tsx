@@ -3,6 +3,7 @@ import { EmptyState } from '../../../shared/layout/EmptyState'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { useLocalSelection } from '../../../shared/hooks/useLocalSelection'
 import { useToast } from '../../../shared/ui/toast/useToast'
+import { useLowStockReport } from '../hooks/useLowStockReport'
 import { useReports } from '../hooks/useReports'
 
 function todayInBogota() {
@@ -71,6 +72,7 @@ export function ReportsScreen() {
     targetLocals.map((local) => [local.id, local.name]),
   ), [targetLocals])
   const reports = useReports(localIds, localNames, appliedRange.from, appliedRange.to)
+  const lowStock = useLowStockReport(localIds, localNames)
   const report = reports.report
 
   if (!user) return null
@@ -154,6 +156,16 @@ export function ReportsScreen() {
         stock.totalValue,
       ]),
       ['TOTAL STOCK', '', '', '', report.stockTotalValue],
+      [],
+      ['PRODUCTOS CON STOCK BAJO MÍNIMO'],
+      ['Local', 'Producto', 'Stock actual', 'Stock mínimo', 'Estado'],
+      ...lowStock.products.map((product) => [
+        product.localName,
+        product.productName,
+        product.stock,
+        product.minimumStock,
+        'Bajo mínimo',
+      ]),
     ]
     const csv = '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n')
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
@@ -203,7 +215,7 @@ export function ReportsScreen() {
         <button
           className="button-secondary reports-export"
           type="button"
-          disabled={!report}
+          disabled={!report || lowStock.isLoading || Boolean(lowStock.error)}
           onClick={exportCsv}
         >
           ▣ Exportar CSV
@@ -368,6 +380,54 @@ export function ReportsScreen() {
                     ))}</tbody>
                   </table>
                 </div>
+              )}
+            </section>
+
+            <section className="reports-panel reports-low-stock">
+              <header>
+                <h2>Productos con stock bajo mínimo</h2>
+                <p>Productos con existencias inferiores al mínimo configurado.</p>
+              </header>
+              {lowStock.isLoading ? (
+                <div className="reports-skeleton reports-low-stock-skeleton" role="status" aria-label="Cargando stock bajo">
+                  {Array.from({ length: 4 }, (_, index) => <span key={index} />)}
+                </div>
+              ) : lowStock.error ? (
+                <div className="sales-activity-error" role="alert">
+                  <EmptyState message={lowStock.error} />
+                  <button className="button-secondary" type="button" onClick={lowStock.reload}>Reintentar</button>
+                </div>
+              ) : lowStock.products.length === 0 ? (
+                <EmptyState message="Todo el stock está en orden" />
+              ) : (
+                <>
+                  <div className="reports-table-wrap">
+                    <table>
+                      <thead><tr><th>Local</th><th>Producto</th><th>Stock actual</th><th>Stock mínimo</th><th>Estado</th></tr></thead>
+                      <tbody>{lowStock.products.map((product) => (
+                        <tr key={`${product.localId}-${product.productId}`}>
+                          <td>{product.localName}</td>
+                          <td><strong>{product.productName}</strong></td>
+                          <td className="is-loss">{product.stock}</td>
+                          <td>{product.minimumStock}</td>
+                          <td><span className="reports-badge is-low-stock">Bajo mínimo</span></td>
+                        </tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                  <div className="reports-low-stock-cards">
+                    {lowStock.products.map((product) => (
+                      <article key={`${product.localId}-${product.productId}`}>
+                        <div>
+                          <strong>{product.productName}</strong>
+                          <span>{product.localName}</span>
+                        </div>
+                        <p>Stock actual: <b>{product.stock}</b> · Mínimo: {product.minimumStock}</p>
+                        <span className="reports-badge is-low-stock">Bajo mínimo</span>
+                      </article>
+                    ))}
+                  </div>
+                </>
               )}
             </section>
           </div>

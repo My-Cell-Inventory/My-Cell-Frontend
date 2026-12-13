@@ -10001,7 +10001,8 @@ input:focus-visible {
 }
 
 .reports-post-sales,
-.reports-stock {
+.reports-stock,
+.reports-low-stock {
   grid-column: 1 / -1;
 }
 
@@ -10021,6 +10022,24 @@ input:focus-visible {
 .reports-badge.is-warranty {
   color: #7c3aed;
   background: #f3e8ff;
+}
+
+.reports-badge.is-low-stock {
+  color: #9c5900;
+  background: #fff3d8;
+}
+
+.reports-low-stock-cards {
+  display: none;
+}
+
+.reports-low-stock-skeleton {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 14px;
+}
+
+.reports-low-stock-skeleton span {
+  height: 72px;
 }
 
 .reports-skeleton {
@@ -10047,7 +10066,8 @@ input:focus-visible {
   }
 
   .reports-post-sales,
-  .reports-stock {
+  .reports-stock,
+  .reports-low-stock {
     grid-column: auto;
   }
 }
@@ -10121,5 +10141,42 @@ input:focus-visible {
   .reports-post-sales,
   .reports-stock {
     overflow: visible;
+  }
+
+  .reports-low-stock .reports-table-wrap {
+    display: none;
+  }
+
+  .reports-low-stock-cards {
+    display: grid;
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .reports-low-stock-cards article {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+  }
+
+  .reports-low-stock-cards article > div {
+    display: grid;
+    gap: 3px;
+  }
+
+  .reports-low-stock-cards article > div span,
+  .reports-low-stock-cards article p {
+    color: var(--color-muted);
+    font-size: 10px;
+  }
+
+  .reports-low-stock-cards article p {
+    margin: 0;
+  }
+
+  .reports-low-stock-skeleton {
+    grid-template-columns: 1fr;
   }
 }

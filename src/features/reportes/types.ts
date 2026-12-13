@@ -13,6 +13,15 @@ export interface StockReportResult {
   totalValue: number
 }
 
+export interface LowStockReportProduct {
+  productId: string
+  productName: string
+  stock: number
+  minimumStock: number
+  localId: string
+  localName: string
+}
+
 export interface ReportLocalSummary {
   localId: string
   localName: string

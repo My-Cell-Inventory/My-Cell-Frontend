@@ -8,6 +8,7 @@ import { listDamagedRecords } from '../../danados/api/danadosService'
 import { listAfterSalesRecords } from '../../postventa/api/postventaService'
 import type {
   ReportLocalSummary,
+  LowStockReportProduct,
   ReportPostSale,
   ReportProductSummary,
   ReportSellerDamage,
@@ -118,6 +119,71 @@ export async function getStockReport(
   } catch (error) {
     if (error instanceof ReportesServiceError) throw error
     throw getError(error, 'No fue posible cargar el reporte de stock. Intenta de nuevo.')
+  }
+}
+
+export async function getLowStockReport(
+  localIds: string[],
+  localNames: Record<string, string> = {},
+): Promise<LowStockReportProduct[]> {
+  if (!localIds.length) return []
+
+  if (isDemoAuthEnabled) {
+    const products = await listProducts('all')
+    return localIds.flatMap((localId) => products.flatMap((product) => {
+      const stock = product.stockByLocal?.[localId] ?? 0
+      if (product.status !== 'active' || stock >= product.minimumStock) return []
+      return [{
+        productId: product.id,
+        productName: product.name,
+        stock,
+        minimumStock: product.minimumStock,
+        localId,
+        localName: localNames[localId] ?? localId,
+      }]
+    }))
+  }
+
+  try {
+    const responses = await Promise.all(localIds.map(async (localId) => {
+      const { data } = await http.get<unknown>('/reportes/stock-bajo', {
+        params: { local: localId },
+        mycellSkipGlobalErrorToast: true,
+      })
+      if (!Array.isArray(data)) {
+        throw new ReportesServiceError('La respuesta del reporte de stock bajo no tiene un formato válido.')
+      }
+      return data.flatMap((value): LowStockReportProduct[] => {
+        if (!isRecord(value)) {
+          throw new ReportesServiceError('La respuesta del reporte de stock bajo no tiene un formato válido.')
+        }
+        const productId = value.id_producto ?? value.id
+        const productName = value.nombre_producto ?? value.nombre
+        const stock = numberValue(value.stock ?? value.stock_total ?? value.cantidad)
+        const minimumStock = numberValue(value.stock_minimo ?? value.minimumStock ?? value.minimo)
+        if (
+          (typeof productId !== 'string' && typeof productId !== 'number')
+          || typeof productName !== 'string'
+          || stock === undefined
+          || minimumStock === undefined
+        ) {
+          throw new ReportesServiceError('El reporte de stock bajo tiene productos incompletos.')
+        }
+        if (stock >= minimumStock) return []
+        return [{
+          productId: String(productId),
+          productName,
+          stock,
+          minimumStock,
+          localId,
+          localName: localNames[localId] ?? localId,
+        }]
+      })
+    }))
+    return responses.flat()
+  } catch (error) {
+    if (error instanceof ReportesServiceError) throw error
+    throw getError(error, 'No fue posible cargar el reporte de stock bajo. Intenta de nuevo.')
   }
 }
 
