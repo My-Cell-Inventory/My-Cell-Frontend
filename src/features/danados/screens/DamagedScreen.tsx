@@ -15,6 +15,7 @@ import {
 import { useDamagedList } from '../hooks/useDamagedList'
 import { DanadosServiceError } from '../types'
 import type { DamagedField, DamagedRecord } from '../types'
+import { PhysicalCountScreen } from '../../inventario-fisico/screens/PhysicalCountScreen'
 
 function todayInBogota() {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -101,6 +102,7 @@ export function DamagedScreen() {
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<DamagedField, string>>>({})
   const [submitError, setSubmitError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [activeTab, setActiveTab] = useState<'damaged' | 'physical'>('damaged')
   const damagedList = useDamagedList(
     localId,
     appliedDamagedRange.from,
@@ -266,7 +268,35 @@ export function DamagedScreen() {
         <p>Los productos dañados descuentan unidades del stock del local seleccionado.</p>
       </header>
 
-      <div className="damaged-layout">
+      <div className="damaged-tabs" role="tablist" aria-label="Control de inventario">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'damaged'}
+          aria-controls="damaged-products-panel"
+          className={activeTab === 'damaged' ? 'is-active' : ''}
+          onClick={() => setActiveTab('damaged')}
+        >
+          Productos dañados
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'physical'}
+          aria-controls="physical-inventory-panel"
+          className={activeTab === 'physical' ? 'is-active' : ''}
+          onClick={() => setActiveTab('physical')}
+        >
+          Inventario físico
+        </button>
+      </div>
+
+      <div
+        id="damaged-products-panel"
+        role="tabpanel"
+        className="damaged-tab-panel damaged-layout"
+        hidden={activeTab !== 'damaged'}
+      >
         <section className="sales-activity-panel damaged-form-panel">
           <header className="damaged-panel-heading">
             <h2>Registrar producto dañado</h2>
@@ -498,6 +528,15 @@ export function DamagedScreen() {
             </>
           )}
         </section>
+      </div>
+
+      <div
+        id="physical-inventory-panel"
+        role="tabpanel"
+        className="damaged-tab-panel"
+        hidden={activeTab !== 'physical'}
+      >
+        {activeTab === 'physical' && <PhysicalCountScreen />}
       </div>
     </section>
   )
