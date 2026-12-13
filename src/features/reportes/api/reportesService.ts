@@ -4,6 +4,7 @@ import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
 import { listLocals } from '../../locales/api/localesService'
 import { listProducts } from '../../productos/api/productosService'
 import { listSalesByDateRange } from '../../ventas/api/ventasService'
+import type { SaleRecord } from '../../ventas/types'
 import { listDamagedRecords } from '../../danados/api/danadosService'
 import { listAfterSalesRecords } from '../../postventa/api/postventaService'
 import type {
@@ -26,6 +27,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function numberValue(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+function todayInBogota() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Bogota',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date())
+  const part = (type: Intl.DateTimeFormatPartTypes) => (
+    parts.find((value) => value.type === type)?.value ?? ''
+  )
+  return `${part('year')}-${part('month')}-${part('day')}`
 }
 
 function getError(error: unknown, fallback: string) {
@@ -345,7 +359,45 @@ export async function getReports(
       Promise.all(localIds.map((localId) => listDamagedRecords(localId, from, to))),
       listAfterSalesRecords(localIds, from, to),
     ])
-    const sales = salesByLocal.flat()
+    const storedSales = salesByLocal.flat()
+    const today = todayInBogota()
+    const demoSales: SaleRecord[] = storedSales.length || from > today || to < today
+      ? []
+      : localIds.flatMap((localId, index) => {
+        const lines = [
+          { productId: 'demo-product-1', quantity: 3 + index },
+          { productId: 'demo-product-3', quantity: 2 },
+          { productId: 'demo-product-5', quantity: 1 },
+        ].flatMap(({ productId, quantity }) => {
+          const product = products.find((item) => (
+            item.id === productId
+            && item.status === 'active'
+            && item.salePrice !== null
+          ))
+          if (!product || product.salePrice === null) return []
+          return [{
+            productId: product.id,
+            productName: product.name,
+            quantity,
+            unitPrice: product.salePrice,
+          }]
+        })
+        if (!lines.length) return []
+        const total = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0)
+        return [{
+          id: `demo-report-sale-${localId}`,
+          saleNumber: `DEMO-${index + 1}`,
+          soldAt: `${today}T12:00:00-05:00`,
+          localId,
+          localName: localNames[localId] ?? locals.find((local) => local.id === localId)?.name ?? localId,
+          lines,
+          sellerName: 'Demo',
+          paymentMethodName: 'Efectivo',
+          total,
+          status: 'Completada',
+        }]
+      })
+    const sales = storedSales.length ? storedSales : demoSales
     const damageRecords = damages.flat()
     const localSummaries: ReportLocalSummary[] = localIds.map((localId) => {
       const localSales = sales.filter((sale) => sale.localId === localId && sale.status !== 'Anulada')

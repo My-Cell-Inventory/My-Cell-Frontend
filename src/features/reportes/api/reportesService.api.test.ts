@@ -181,4 +181,5 @@ describe('reports stock API', () => {
       message: 'No fue posible cargar las ganancias y pérdidas. Intenta de nuevo.',
     })
   })
+
 })
