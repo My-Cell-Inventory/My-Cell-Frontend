@@ -13,7 +13,7 @@ const demoNotifications: NotificationRecord[] = [
     createdAt: '2026-12-11T20:05:00-05:00',
     read: false,
     store: 'Local Unicentro',
-    sentByEmail: true,
+    sentByEmail: false,
   },
   {
     id: 'notification-stock-1',
@@ -22,7 +22,7 @@ const demoNotifications: NotificationRecord[] = [
     createdAt: '2026-12-12T09:00:00-05:00',
     read: false,
     store: 'Local Unicentro',
-    sentByEmail: true,
+    sentByEmail: false,
   },
   {
     id: 'notification-damaged-1',
@@ -31,7 +31,7 @@ const demoNotifications: NotificationRecord[] = [
     createdAt: '2026-12-10T16:22:00-05:00',
     read: false,
     store: 'Local Centro',
-    sentByEmail: true,
+    sentByEmail: false,
   },
   {
     id: 'notification-after-sales-1',
@@ -40,7 +40,7 @@ const demoNotifications: NotificationRecord[] = [
     createdAt: '2026-12-11T17:10:00-05:00',
     read: true,
     store: 'Local Centro',
-    sentByEmail: true,
+    sentByEmail: false,
   },
   {
     id: 'notification-stocktake-1',
@@ -49,7 +49,7 @@ const demoNotifications: NotificationRecord[] = [
     createdAt: '2026-12-12T07:00:00-05:00',
     read: false,
     store: 'Local Centro',
-    sentByEmail: true,
+    sentByEmail: false,
   },
 ]
 
@@ -173,16 +173,64 @@ export function createDemoAfterSalesNotification(input: {
       501,
     )
   }
-  const notification: NotificationRecord = {
-    id: `notification-after-sales-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  return createDemoSystemNotification({
     type: input.type === 'Cambio' ? 'cambio' : 'garantia',
     message: `${input.type === 'Cambio' ? 'Cambio registrado' : 'Garantía registrada'} en venta #${input.saleNumber} (${input.localName})`,
-    createdAt: new Date().toISOString(),
-    read: false,
     store: input.localName,
     storeId: input.localId,
+  })
+}
+
+export function createDemoDamagedNotification(input: {
+  productName: string
+  sellerName: string
+  localId: string
+  localName: string
+}): NotificationRecord {
+  if (!isDemoAuthEnabled) {
+    throw new NotificationsServiceError(
+      'Las notificaciones de productos dañados requieren configurar la API.',
+      501,
+    )
   }
-  writeDemoNotifications([notification, ...readDemoNotifications()])
+  return createDemoSystemNotification({
+    type: 'danado',
+    message: `Dañado registrado: ${input.productName} · responsable ${input.sellerName} (${input.localName})`,
+    store: input.localName,
+    storeId: input.localId,
+  })
+}
+
+export function createDemoSystemNotification(input: {
+  type: string
+  message: string
+  store?: string
+  storeId?: string
+}): NotificationRecord {
+  if (!isDemoAuthEnabled) {
+    throw new NotificationsServiceError(
+      'Las notificaciones de sistema requieren configurar la API.',
+      501,
+    )
+  }
+  const notification: NotificationRecord = {
+    id: `notification-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    ...input,
+    createdAt: new Date().toISOString(),
+    read: false,
+    sentByEmail: false,
+  }
+  const notifications = readDemoNotifications()
+  if (input.type === 'stock') {
+    const existingUnread = notifications.find((item) => (
+      item.type === input.type
+      && item.storeId === input.storeId
+      && item.message === input.message
+      && !item.read
+    ))
+    if (existingUnread) return existingUnread
+  }
+  writeDemoNotifications([notification, ...notifications])
   return notification
 }
 
@@ -200,4 +248,16 @@ export async function markNotificationAsRead(id: string): Promise<void> {
   } catch (error) {
     throw getApiError(error, 'No fue posible marcar la notificación como leída.')
   }
+}
+
+export async function markNotificationsAsRead(ids: string[]): Promise<void> {
+  if (isDemoAuthEnabled) {
+    const readIds = new Set(ids)
+    writeDemoNotifications(readDemoNotifications().map((notification) => (
+      readIds.has(notification.id) ? { ...notification, read: true } : notification
+    )))
+    return
+  }
+
+  await Promise.all(ids.map(markNotificationAsRead))
 }

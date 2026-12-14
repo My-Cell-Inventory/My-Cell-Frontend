@@ -78,15 +78,23 @@ describe('parseInventoryLoadCsv', () => {
     })
   })
 
-  it('rejects new products that do not have a category', () => {
+  it('accepts a new product without the optional category column', () => {
     const csv = [
       'proveedor,numero_documento,fecha_documento,descripcion,cantidad,costo_unitario',
       'ProvX,REM-1,2026-11-26,Cargador USB-C,2,4500',
     ].join('\n')
 
-    const result = parseInventoryLoadCsv(csv, products, categories)
-    expect(result.draft).toBeUndefined()
-    expect(result.errors).toEqual(['Fila 2: indica una categoría para el producto nuevo.'])
+    expect(parseInventoryLoadCsv(csv, products, categories)).toMatchObject({
+      errors: [],
+      draft: {
+        lines: [{
+          productId: '',
+          productName: 'Cargador USB-C',
+          categoryId: '',
+          categoryName: '',
+        }],
+      },
+    })
   })
 
   it('rejects repeated product descriptions regardless of case and accents', () => {

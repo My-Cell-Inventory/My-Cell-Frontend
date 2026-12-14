@@ -26,6 +26,10 @@ function isAfterSalesRecord(value: unknown): value is AfterSalesRecord {
     && typeof value.recordedAt === 'string'
     && typeof value.returnedProductName === 'string'
     && typeof value.deliveredProductName === 'string'
+    && (value.returnedCondition === undefined
+      || value.returnedCondition === 'good'
+      || value.returnedCondition === 'defective')
+    && (value.defectDescription === undefined || typeof value.defectDescription === 'string')
     && typeof value.detail === 'string'
     && typeof value.priceDifference === 'number'
     && typeof value.registeredBy === 'string'
@@ -109,6 +113,7 @@ function isWarrantyActive(
   line: AfterSalesOperationRequest['sale']['lines'][number],
   soldAt: string,
 ) {
+  if (line.warrantyDays !== undefined && line.warrantyDays <= 0) return false
   if (line.warrantyCurrent !== undefined) return line.warrantyCurrent
   const expiration = line.warrantyExpiresAt
     ?? (line.warrantyDays !== undefined
@@ -175,6 +180,9 @@ async function registerAfterSalesWithApi(request: AfterSalesOperationRequest) {
       id_producto_devuelto: line.productId,
       id_producto_entregado: replacementId,
       estado_devuelto: request.returnedCondition === 'defective' ? 'defectuoso' : 'buen_estado',
+      ...(request.returnedCondition === 'defective'
+        ? { descripcion_defecto: request.defectDescription?.trim() }
+        : {}),
     }
     : {
       tipo: 'garantia',
@@ -212,9 +220,13 @@ async function registerAfterSalesWithApi(request: AfterSalesOperationRequest) {
       recordedAt: new Date().toISOString(),
       returnedProductName: line.productName,
       deliveredProductName: replacementId ? request.newProductName ?? '' : '',
+      ...(request.returnedCondition ? { returnedCondition: request.returnedCondition } : {}),
+      ...(request.defectDescription?.trim()
+        ? { defectDescription: request.defectDescription.trim() }
+        : {}),
       detail: request.type === 'Cambio'
         ? request.returnedCondition === 'defective'
-          ? 'Con defecto de fábrica · se registra como garantía'
+          ? `Con defecto de fábrica · se registra como garantía: ${request.defectDescription?.trim() ?? ''}`
           : 'Buen estado · vuelve al stock'
         : `Defecto: ${request.defectDescription?.trim() ?? ''}`,
       priceDifference,
@@ -279,6 +291,17 @@ export async function listAfterSalesRecords(
           const detail = value.descripcion
             ?? value.detalle
             ?? (type === 'cambio' ? 'Cambio registrado' : 'Garantía registrada')
+          const rawReturnedCondition = value.estado_devuelto ?? value.returnedCondition
+          const returnedCondition = rawReturnedCondition === 'defectuoso'
+            || rawReturnedCondition === 'defective'
+            ? 'defective'
+            : rawReturnedCondition === 'buen_estado' || rawReturnedCondition === 'good'
+              ? 'good'
+              : undefined
+          const rawDefectDescription = value.descripcion_defecto ?? value.defectDescription
+          const defectDescription = typeof rawDefectDescription === 'string'
+            ? rawDefectDescription
+            : undefined
           const difference = value.diferencia ?? value.diferencia_precio ?? 0
           const recordedAt = value.registrado_en
             ?? value.fecha
@@ -311,6 +334,12 @@ export async function listAfterSalesRecords(
             recordedAt,
             returnedProductName: returnedName,
             deliveredProductName: deliveredName,
+            ...(returnedCondition
+              ? { returnedCondition }
+              : type === 'garantia'
+                ? { returnedCondition: 'defective' as const }
+                : {}),
+            ...(defectDescription ? { defectDescription } : {}),
             detail,
             priceDifference: difference,
             registeredBy: typeof value.registrado_por === 'string'
@@ -358,6 +387,9 @@ function validateRequest(request: AfterSalesOperationRequest) {
   if (!line || request.lineIndex < 0 || !request.sale.localId) {
     throw new AfterSalesServiceError('No fue posible identificar el producto de la venta.', 400)
   }
+  if (line.warrantyDays !== undefined && line.warrantyDays <= 0) {
+    throw new AfterSalesServiceError('Este producto no tiene un plazo de garantía vigente.', 400)
+  }
   if (!line.warrantyDays && !line.warrantyExpiresAt && line.warrantyCurrent !== true) {
     throw new AfterSalesServiceError('Este producto no tiene un plazo de garantía registrado.', 400)
   }
@@ -376,6 +408,17 @@ function validateRequest(request: AfterSalesOperationRequest) {
       'Elige el producto nuevo.',
       400,
       { newProductId: 'Elige el producto nuevo.' },
+    )
+  }
+  if (
+    request.type === 'Cambio'
+    && request.returnedCondition === 'defective'
+    && (request.defectDescription?.trim().length ?? 0) < 4
+  ) {
+    throw new AfterSalesServiceError(
+      'Describe el defecto de fábrica con al menos 4 caracteres.',
+      400,
+      { defectDescription: 'Describe el defecto de fábrica con al menos 4 caracteres.' },
     )
   }
   if (request.type === 'Garantía' && request.deliverReplacement && !request.newProductId) {
@@ -441,9 +484,13 @@ export async function registerAfterSalesOperation(
     recordedAt: new Date().toISOString(),
     returnedProductName: line.productName,
     deliveredProductName: replacement?.name ?? '',
+    ...(request.returnedCondition ? { returnedCondition: request.returnedCondition } : {}),
+    ...(request.defectDescription?.trim()
+      ? { defectDescription: request.defectDescription.trim() }
+      : {}),
     detail: request.type === 'Cambio'
       ? request.returnedCondition === 'defective'
-        ? 'Con defecto de fábrica · se registra como garantía'
+        ? `Con defecto de fábrica · se registra como garantía: ${request.defectDescription?.trim() ?? ''}`
         : 'Buen estado · vuelve al stock'
       : `Defecto: ${request.defectDescription?.trim() ?? ''}`,
     priceDifference: difference,
@@ -453,7 +500,11 @@ export async function registerAfterSalesOperation(
   const updatedRecords = [record, ...previousRecords]
   try {
     localStorage.setItem(afterSalesStorageKey, JSON.stringify(updatedRecords))
-    adjustDemoStock(request.sale.localId, stockAdjustments)
+    adjustDemoStock(request.sale.localId, stockAdjustments, {
+      type: record.type,
+      origin: `${record.type} · Venta #${record.saleNumber}`,
+      recordedAt: record.recordedAt,
+    })
   } catch (error) {
     localStorage.setItem(afterSalesStorageKey, JSON.stringify(previousRecords))
     if (error instanceof AfterSalesServiceError) throw error

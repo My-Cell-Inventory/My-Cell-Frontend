@@ -99,6 +99,13 @@ describe('physical inventory demo', () => {
       finalAmount: 7000,
       resultType: 'charge',
     })
+    expect(record.lossesByProduct).toContainEqual({
+      productId: 'demo-product-1',
+      productName: 'Funda iPhone 14 negra',
+      quantity: 4,
+      unitCost: 4500,
+      lossValue: 18000,
+    })
     await expect(listProducts('demo-local-centro')).resolves.toContainEqual(
       expect.objectContaining({
         id: 'demo-product-1',
@@ -175,5 +182,41 @@ describe('physical inventory demo', () => {
       { localName: 'Local Unicentro', daysRemaining: 85 },
     ])
     expect(reminders.every((reminder) => /^\d{4}-\d{2}-\d{2}$/.test(reminder.nextInventoryDate))).toBe(true)
+  })
+
+  it('reminds about a first inventory for a newly created local', async () => {
+    const { createLocal } = await import('../../locales/api/localesService')
+    const { listUpcomingPhysicalInventoryReminders } = await import('./inventariosFisicosService')
+    const local = await createLocal({ name: 'Local Norte', address: 'Calle 10 # 20-30' })
+
+    await expect(listUpcomingPhysicalInventoryReminders()).resolves.toContainEqual(
+      expect.objectContaining({
+        localId: local.id,
+        localName: local.name,
+        daysRemaining: 0,
+        nextInventoryDate: expect.any(String),
+      }),
+    )
+  })
+
+  it('uses the damage cost captured when the damage was registered', async () => {
+    const { loadPhysicalInventoryCountData } = await import('./inventariosFisicosService')
+    const { registerDamagedProduct } = await import('../../danados/api/danadosService')
+    const before = await loadPhysicalInventoryCountData('demo-local-centro', undefined)
+
+    await registerDamagedProduct({
+      localId: 'demo-local-centro',
+      localName: 'Local Centro',
+      productId: 'demo-product-1',
+      productName: 'Funda iPhone 14 negra',
+      sellerId: 'demo-seller-kevin',
+      sellerName: 'Kevin Arango',
+      quantity: 2,
+      date: '2026-12-13',
+      observation: 'Producto roto',
+    })
+
+    const after = await loadPhysicalInventoryCountData('demo-local-centro', undefined)
+    expect(after.damagedCost - before.damagedCost).toBe(9000)
   })
 })

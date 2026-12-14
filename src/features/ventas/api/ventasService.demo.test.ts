@@ -67,4 +67,41 @@ describe('demo sale cancellation', () => {
       cashSummary: { income: 0, expenses: 0, balance: 0 },
     })
   })
+
+  it('stores consecutive receipt numbers and sale-time price, cost, and warranty expiry', async () => {
+    const { listSalesByDateRange, registerSale } = await import('./ventasService')
+    const localId = 'demo-local-centro'
+    const productId = 'demo-product-1'
+    const firstSale = await registerSale({
+      localId,
+      paymentMethodId: 'demo-payment-cash',
+      lines: [{ productId, quantity: 1 }],
+    })
+    const secondSale = await registerSale({
+      localId,
+      paymentMethodId: 'demo-payment-cash',
+      lines: [{ productId, quantity: 1 }],
+    })
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Bogota',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date())
+    const [year, month, day] = today.split('-').map(Number)
+    const expectedWarrantyExpiry = new Date(Date.UTC(year, month - 1, day + 30))
+      .toISOString()
+      .slice(0, 10)
+    const sales = await listSalesByDateRange(localId, today, today, 'Local Centro')
+
+    expect(firstSale.saleNumber).toBe('1051')
+    expect(secondSale.saleNumber).toBe('1052')
+    expect(sales[0].lines[0]).toMatchObject({
+      productName: 'Funda iPhone 14 negra',
+      unitPrice: 12000,
+      unitCostAtSale: 4500,
+      warrantyDays: 30,
+      warrantyExpiresAt: expectedWarrantyExpiry,
+    })
+  })
 })

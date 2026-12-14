@@ -7,6 +7,7 @@ import { listSalesByDateRange } from '../../ventas/api/ventasService'
 import type { SaleRecord } from '../../ventas/types'
 import { listDamagedRecords } from '../../danados/api/danadosService'
 import { listAfterSalesRecords } from '../../postventa/api/postventaService'
+import { listPhysicalInventoryRecords } from '../../inventario-fisico/api/inventariosFisicosService'
 import type {
   ReportLocalSummary,
   DamagedBySellerResult,
@@ -43,6 +44,70 @@ function todayInBogota() {
   return `${part('year')}-${part('month')}-${part('day')}`
 }
 
+function averageCostForLocal(
+  product: Awaited<ReturnType<typeof listProducts>>[number] | undefined,
+  localId: string,
+) {
+  return product?.averageCostByLocal?.[localId] ?? product?.averageCost ?? 0
+}
+
+function damageLossAtCost(
+  record: Awaited<ReturnType<typeof listDamagedRecords>>[number],
+  product: Awaited<ReturnType<typeof listProducts>>[number] | undefined,
+) {
+  return record.lossValue
+    ?? record.quantity * (record.unitCost ?? averageCostForLocal(product, record.localId))
+}
+
+function filterInventoryRecordsByRange(
+  records: Awaited<ReturnType<typeof listPhysicalInventoryRecords>>[],
+  from: string,
+  to: string,
+) {
+  return records.flat().filter((record) => record.date >= from && record.date <= to)
+}
+
+function physicalInventoryLossValue(
+  record: Awaited<ReturnType<typeof listPhysicalInventoryRecords>>[number],
+  productId?: string,
+) {
+  if (!productId) return record.missingValue
+  if (!record.lossesByProduct) return 0
+  return record.lossesByProduct
+    .filter((line) => line.productId === productId)
+    .reduce((sum, line) => sum + line.lossValue, 0)
+}
+
+function salesForProduct(
+  sales: SaleRecord[],
+  products: Awaited<ReturnType<typeof listProducts>>,
+  productId?: string,
+): SaleRecord[] {
+  if (!productId) return sales
+  return sales.flatMap((sale) => {
+    const lines = sale.lines.filter((line) => (
+      line.productId === productId
+      || products.some((product) => product.id === productId && product.name === line.productName)
+    ))
+    if (!lines.length) return []
+    const total = lines.reduce((sum, line) => {
+      const product = products.find((item) => item.id === line.productId)
+        ?? products.find((item) => item.name === line.productName)
+      return sum + (line.unitPrice ?? product?.salePrice ?? 0) * line.quantity
+    }, 0)
+    return [{ ...sale, lines, total }]
+  })
+}
+
+function isProductNameMatch(
+  productName: string,
+  productId: string | undefined,
+  products: Awaited<ReturnType<typeof listProducts>>,
+) {
+  if (!productId) return true
+  return products.some((product) => product.id === productId && product.name === productName)
+}
+
 function getError(error: unknown, fallback: string) {
   if (!axios.isAxiosError(error)) return new ReportesServiceError(fallback)
   const status = error.response?.status ?? 500
@@ -72,8 +137,8 @@ export async function getStockReport(
           productId: product.id,
           productName: product.name,
           stock,
-          averageCost: product.averageCost,
-          totalValue: stock * product.averageCost,
+          averageCost: averageCostForLocal(product, localId),
+          totalValue: stock * averageCostForLocal(product, localId),
           localId,
           localName: localNames[localId] ?? localId,
         }]
@@ -142,12 +207,14 @@ export async function getStockReport(
 export async function getLowStockReport(
   localIds: string[],
   localNames: Record<string, string> = {},
+  productId?: string,
 ): Promise<LowStockReportProduct[]> {
   if (!localIds.length) return []
 
   if (isDemoAuthEnabled) {
     const products = await listProducts('all')
     return localIds.flatMap((localId) => products.flatMap((product) => {
+      if (productId && product.id !== productId) return []
       const stock = product.stockByLocal?.[localId] ?? 0
       if (product.status !== 'active' || stock >= product.minimumStock) return []
       return [{
@@ -197,7 +264,7 @@ export async function getLowStockReport(
         }]
       })
     }))
-    return responses.flat()
+    return responses.flat().filter((product) => !productId || product.productId === productId)
   } catch (error) {
     if (error instanceof ReportesServiceError) throw error
     throw getError(error, 'No fue posible cargar el reporte de stock bajo. Intenta de nuevo.')
@@ -229,7 +296,7 @@ export async function getDamagedBySellerReport(
         lossAtCost: 0,
       }
       current.units += record.quantity
-      current.lossAtCost += record.quantity * (product?.averageCost ?? 0)
+      current.lossAtCost += damageLossAtCost(record, product)
       sellerMap.set(record.sellerId, current)
     }
     const sellers = [...sellerMap.values()].sort((left, right) => right.lossAtCost - left.lossAtCost)
@@ -305,6 +372,7 @@ export async function getProfitLossReport(
   localNames: Record<string, string>,
   from: string,
   to: string,
+  productId?: string,
 ): Promise<ProfitLossReportResult> {
   if (!localIds.length) {
     throw new ReportesServiceError('Selecciona al menos un local para generar el reporte.', 400)
@@ -314,10 +382,11 @@ export async function getProfitLossReport(
   }
 
   if (isDemoAuthEnabled) {
-    const [products, salesByLocal, damages] = await Promise.all([
+    const [products, salesByLocal, damages, inventoriesByLocal] = await Promise.all([
       listProducts('all'),
       Promise.all(localIds.map((localId) => listSalesByDateRange(localId, from, to, localNames[localId] ?? ''))),
       Promise.all(localIds.map((localId) => listDamagedRecords(localId, from, to))),
+      Promise.all(localIds.map((localId) => listPhysicalInventoryRecords(localId))),
     ])
     const sales = salesByLocal.flat().filter((sale) => sale.status !== 'Anulada')
     const productMap = new Map<string, ProfitLossProduct>()
@@ -326,9 +395,10 @@ export async function getProfitLossReport(
       for (const line of sale.lines) {
         const product = products.find((item) => item.id === line.productId)
           ?? products.find((item) => item.name === line.productName)
-        const productId = product?.id ?? line.productName
-        const current = productMap.get(productId) ?? {
-          productId,
+        if (productId && product?.id !== productId && line.productId !== productId) continue
+        const reportProductId = product?.id ?? line.productName
+        const current = productMap.get(reportProductId) ?? {
+          productId: reportProductId,
           productName: line.productName,
           unitsSold: 0,
           sales: 0,
@@ -337,17 +407,20 @@ export async function getProfitLossReport(
           realMargin: 0,
         }
         const unitPrice = line.unitPrice ?? product?.salePrice ?? 0
-        const averageCost = product?.averageCost ?? 0
+        const averageCost = line.unitCostAtSale ?? averageCostForLocal(product, sale.localId)
+        const lineProfit = (unitPrice - averageCost) * line.quantity
         current.unitsSold += line.quantity
         current.sales += unitPrice * line.quantity
-        current.profit += (unitPrice - averageCost) * line.quantity
-        productMap.set(productId, current)
+        current.profit += lineProfit
+        current.loss += Math.max(0, -lineProfit)
+        productMap.set(reportProductId, current)
       }
     }
 
     for (const record of damages.flat()) {
       const product = products.find((item) => item.id === record.productId)
       if (!product) continue
+      if (productId && product.id !== productId) continue
       const current = productMap.get(product.id) ?? {
         productId: product.id,
         productName: product.name,
@@ -357,8 +430,39 @@ export async function getProfitLossReport(
         loss: 0,
         realMargin: 0,
       }
-      current.loss += record.quantity * product.averageCost
+      current.loss += damageLossAtCost(record, product)
       productMap.set(product.id, current)
+    }
+
+    const physicalRecords = filterInventoryRecordsByRange(inventoriesByLocal, from, to)
+    for (const record of physicalRecords) {
+      if (record.lossesByProduct?.length) {
+        for (const missing of record.lossesByProduct) {
+          if (productId && missing.productId !== productId) continue
+          const current = productMap.get(missing.productId) ?? {
+            productId: missing.productId,
+            productName: missing.productName,
+            unitsSold: 0,
+            sales: 0,
+            profit: 0,
+            loss: 0,
+            realMargin: 0,
+          }
+          current.loss += missing.lossValue
+          productMap.set(missing.productId, current)
+        }
+      } else if (!productId && record.missingValue > 0) {
+        const key = `physical-inventory-${record.localId}-${record.date}`
+        productMap.set(key, {
+          productId: key,
+          productName: `Faltantes de inventario (${record.localName})`,
+          unitsSold: 0,
+          sales: 0,
+          profit: 0,
+          loss: record.missingValue,
+          realMargin: 0,
+        })
+      }
     }
 
     const result = [...productMap.values()].map((product) => {
@@ -421,13 +525,16 @@ export async function getProfitLossReport(
         realMargin,
       }
     })
+    const filteredProducts = productId
+      ? products.filter((product) => product.productId === productId)
+      : products
     return {
-      products,
-      totalSales: products.reduce((sum, product) => sum + product.sales, 0),
-      totalProfit: products.reduce((sum, product) => sum + product.profit, 0),
-      totalLoss: products.reduce((sum, product) => sum + product.loss, 0),
-      realMargin: products.length
-        ? Math.round(products.reduce((sum, product) => sum + product.realMargin, 0) / products.length)
+      products: filteredProducts,
+      totalSales: filteredProducts.reduce((sum, product) => sum + product.sales, 0),
+      totalProfit: filteredProducts.reduce((sum, product) => sum + product.profit, 0),
+      totalLoss: filteredProducts.reduce((sum, product) => sum + product.loss, 0),
+      realMargin: filteredProducts.length
+        ? Math.round(filteredProducts.reduce((sum, product) => sum + product.realMargin, 0) / filteredProducts.length)
         : 0,
     }
   } catch (error) {
@@ -441,13 +548,14 @@ export async function getReports(
   localNames: Record<string, string>,
   from: string,
   to: string,
+  productId?: string,
 ): Promise<ReportsResult> {
   if (!localIds.length) {
     throw new ReportesServiceError('Selecciona al menos un local para generar el reporte.', 400)
   }
 
   if (isDemoAuthEnabled) {
-    const [locals, products, salesByLocal, damages, postSaleRecords] = await Promise.all([
+    const [locals, products, salesByLocal, damages, postSaleRecords, inventoriesByLocal] = await Promise.all([
       listLocals(),
       listProducts('all'),
       Promise.all(localIds.map((localId) => (
@@ -455,6 +563,7 @@ export async function getReports(
       ))),
       Promise.all(localIds.map((localId) => listDamagedRecords(localId, from, to))),
       listAfterSalesRecords(localIds, from, to),
+      Promise.all(localIds.map((localId) => listPhysicalInventoryRecords(localId))),
     ])
     const storedSales = salesByLocal.flat()
     const today = todayInBogota()
@@ -494,8 +603,15 @@ export async function getReports(
           status: 'Completada',
         }]
       })
-    const sales = storedSales.length ? storedSales : demoSales
-    const damageRecords = damages.flat()
+    const allSales = storedSales.length ? storedSales : demoSales
+    const sales = salesForProduct(allSales, products, productId)
+    const damageRecords = damages.flat().filter((record) => (
+      !productId || record.productId === productId
+    ))
+    const physicalRecords = filterInventoryRecordsByRange(inventoriesByLocal, from, to)
+    const reportPostSaleRecords = postSaleRecords.filter((record) => (
+      isProductNameMatch(record.returnedProductName, productId, products)
+    ))
     const localSummaries: ReportLocalSummary[] = localIds.map((localId) => {
       const localSales = sales.filter((sale) => sale.localId === localId && sale.status !== 'Anulada')
       const salesTotal = localSales.reduce((sum, sale) => sum + sale.total, 0)
@@ -503,15 +619,29 @@ export async function getReports(
         sum + sale.lines.reduce((lineSum, line) => {
           const product = products.find((item) => item.id === line.productId)
             ?? products.find((item) => item.name === line.productName)
-          return lineSum + (product?.averageCost ?? 0) * line.quantity
+          return lineSum + (line.unitCostAtSale ?? averageCostForLocal(product, localId)) * line.quantity
         }, 0)
       ), 0)
-      const profit = salesTotal - cost
+      const profit = localSales.reduce((sum, sale) => sum + sale.lines.reduce((lineSum, line) => {
+        const product = products.find((item) => item.id === line.productId)
+          ?? products.find((item) => item.name === line.productName)
+        const unitPrice = line.unitPrice ?? product?.salePrice ?? 0
+        const unitCost = line.unitCostAtSale ?? averageCostForLocal(product, localId)
+        return lineSum + (unitPrice - unitCost) * line.quantity
+      }, 0), 0)
       const localDamage = damageRecords.filter((record) => record.localId === localId)
       const losses = localDamage.reduce((sum, record) => {
         const product = products.find((item) => item.id === record.productId)
-        return sum + record.quantity * (product?.averageCost ?? 0)
-      }, 0)
+        return sum + damageLossAtCost(record, product)
+      }, 0) + localSales.reduce((sum, sale) => sum + sale.lines.reduce((lineSum, line) => {
+        const product = products.find((item) => item.id === line.productId)
+          ?? products.find((item) => item.name === line.productName)
+        const unitPrice = line.unitPrice ?? product?.salePrice ?? 0
+        const unitCost = line.unitCostAtSale ?? averageCostForLocal(product, localId)
+        return lineSum + Math.max(0, unitCost - unitPrice) * line.quantity
+      }, 0), 0) + physicalRecords
+        .filter((record) => record.localId === localId)
+        .reduce((sum, record) => sum + physicalInventoryLossValue(record, productId), 0)
       return {
         localId,
         localName: localNames[localId] ?? locals.find((local) => local.id === localId)?.name ?? localId,
@@ -537,13 +667,15 @@ export async function getReports(
           units: 0,
           sales: 0,
           profit: 0,
-          averageCost: product?.averageCost ?? 0,
+          averageCost: averageCostForLocal(product, sale.localId),
         }
         const unitPrice = line.unitPrice ?? product?.salePrice ?? 0
-        const averageCost = product?.averageCost ?? 0
+        const averageCost = line.unitCostAtSale ?? averageCostForLocal(product, sale.localId)
         current.units += line.quantity
         current.sales += unitPrice * line.quantity
         current.profit += (unitPrice - averageCost) * line.quantity
+        current.averageCost = ((current.averageCost * (current.units - line.quantity))
+          + averageCost * line.quantity) / current.units
         productMap.set(key, current)
       }
     }
@@ -551,7 +683,9 @@ export async function getReports(
       .sort((left, right) => right.units - left.units)
     const soldProductNames = new Set(productSummaries.map((item) => item.productName))
     const productsWithoutMovement = products
-      .filter((product) => product.status === 'active' && !soldProductNames.has(product.name))
+      .filter((product) => product.status === 'active'
+        && (!productId || product.id === productId)
+        && !soldProductNames.has(product.name))
       .map((product) => product.name)
 
     const sellerMap = new Map<string, ReportSellerDamage>()
@@ -564,21 +698,38 @@ export async function getReports(
         lossAtCost: 0,
       }
       current.units += record.quantity
-      current.lossAtCost += record.quantity * (product?.averageCost ?? 0)
+      current.lossAtCost += damageLossAtCost(record, product)
       sellerMap.set(record.sellerId, current)
     }
 
-    const postSales: ReportPostSale[] = postSalesRecords(postSaleRecords, localNames)
+    const postSales: ReportPostSale[] = postSalesRecords(reportPostSaleRecords, localNames)
     const salesTotal = sales
       .filter((sale) => sale.status !== 'Anulada')
       .reduce((sum, sale) => sum + sale.total, 0)
     const cost = localSummaries.reduce((sum, local) => sum + local.cost, 0)
-    const profit = salesTotal - cost
+    const profit = sales.filter((sale) => sale.status !== 'Anulada').reduce((sum, sale) => (
+      sum + sale.lines.reduce((lineSum, line) => {
+        const product = products.find((item) => item.id === line.productId)
+          ?? products.find((item) => item.name === line.productName)
+        const unitPrice = line.unitPrice ?? product?.salePrice ?? 0
+        const unitCost = line.unitCostAtSale ?? averageCostForLocal(product, sale.localId)
+        return lineSum + (unitPrice - unitCost) * line.quantity
+      }, 0)
+    ), 0)
     const losses = damageRecords.reduce((sum, record) => {
       const product = products.find((item) => item.id === record.productId)
-      return sum + record.quantity * (product?.averageCost ?? 0)
-    }, 0)
+      return sum + damageLossAtCost(record, product)
+    }, 0) + sales.filter((sale) => sale.status !== 'Anulada').reduce((sum, sale) => sum + sale.lines.reduce((lineSum, line) => {
+      const product = products.find((item) => item.id === line.productId)
+        ?? products.find((item) => item.name === line.productName)
+      const unitPrice = line.unitPrice ?? product?.salePrice ?? 0
+      const unitCost = line.unitCostAtSale ?? averageCostForLocal(product, sale.localId)
+      return lineSum + Math.max(0, unitCost - unitPrice) * line.quantity
+    }, 0), 0) + physicalRecords.reduce((sum, record) => (
+      sum + physicalInventoryLossValue(record, productId)
+    ), 0)
     const stock = await getStockReport(localIds, localNames)
+    const reportStock = stock.products.filter((item) => !productId || item.productId === productId)
 
     return {
       salesCount: sales.filter((sale) => sale.status !== 'Anulada').length,
@@ -592,13 +743,13 @@ export async function getReports(
       productsWithoutMovement,
       damagedBySeller: [...sellerMap.values()].sort((left, right) => right.lossAtCost - left.lossAtCost),
       postSales,
-      stock: stock.products,
-      stockTotalValue: stock.totalValue,
+      stock: reportStock,
+      stockTotalValue: reportStock.reduce((sum, item) => sum + item.totalValue, 0),
     }
   }
 
   try {
-    const [locals, products, salesByLocal, damages, postSaleRecords] = await Promise.all([
+    const [locals, products, salesByLocal, damages, postSaleRecords, inventoriesByLocal] = await Promise.all([
       listLocals(),
       listProducts('all'),
       Promise.all(localIds.map((localId) => (
@@ -606,9 +757,16 @@ export async function getReports(
       ))),
       Promise.all(localIds.map((localId) => listDamagedRecords(localId, from, to))),
       listAfterSalesRecords(localIds, from, to),
+      Promise.all(localIds.map((localId) => listPhysicalInventoryRecords(localId))),
     ])
-    const sales = salesByLocal.flat()
-    const damageRecords = damages.flat()
+    const sales = salesForProduct(salesByLocal.flat(), products, productId)
+    const damageRecords = damages.flat().filter((record) => (
+      !productId || record.productId === productId
+    ))
+    const physicalRecords = filterInventoryRecordsByRange(inventoriesByLocal, from, to)
+    const reportPostSaleRecords = postSaleRecords.filter((record) => (
+      isProductNameMatch(record.returnedProductName, productId, products)
+    ))
     const localSummaries: ReportLocalSummary[] = localIds.map((localId) => {
       const localSales = sales.filter((sale) => sale.localId === localId && sale.status !== 'Anulada')
       const salesTotal = localSales.reduce((sum, sale) => sum + sale.total, 0)
@@ -616,15 +774,29 @@ export async function getReports(
         sum + sale.lines.reduce((lineSum, line) => {
           const product = products.find((item) => item.id === line.productId)
             ?? products.find((item) => item.name === line.productName)
-          return lineSum + (product?.averageCost ?? 0) * line.quantity
+          return lineSum + (line.unitCostAtSale ?? averageCostForLocal(product, localId)) * line.quantity
         }, 0)
       ), 0)
-      const profit = salesTotal - cost
+      const profit = localSales.reduce((sum, sale) => sum + sale.lines.reduce((lineSum, line) => {
+        const product = products.find((item) => item.id === line.productId)
+          ?? products.find((item) => item.name === line.productName)
+        const unitPrice = line.unitPrice ?? product?.salePrice ?? 0
+        const unitCost = line.unitCostAtSale ?? averageCostForLocal(product, localId)
+        return lineSum + (unitPrice - unitCost) * line.quantity
+      }, 0), 0)
       const localDamage = damageRecords.filter((record) => record.localId === localId)
       const losses = localDamage.reduce((sum, record) => {
         const product = products.find((item) => item.id === record.productId)
-        return sum + record.quantity * (product?.averageCost ?? 0)
-      }, 0)
+        return sum + damageLossAtCost(record, product)
+      }, 0) + localSales.reduce((sum, sale) => sum + sale.lines.reduce((lineSum, line) => {
+        const product = products.find((item) => item.id === line.productId)
+          ?? products.find((item) => item.name === line.productName)
+        const unitPrice = line.unitPrice ?? product?.salePrice ?? 0
+        const unitCost = line.unitCostAtSale ?? averageCostForLocal(product, localId)
+        return lineSum + Math.max(0, unitCost - unitPrice) * line.quantity
+      }, 0), 0) + physicalRecords
+        .filter((record) => record.localId === localId)
+        .reduce((sum, record) => sum + physicalInventoryLossValue(record, productId), 0)
       return {
         localId,
         localName: localNames[localId] ?? locals.find((local) => local.id === localId)?.name ?? localId,
@@ -649,13 +821,15 @@ export async function getReports(
           units: 0,
           sales: 0,
           profit: 0,
-          averageCost: product?.averageCost ?? 0,
+          averageCost: averageCostForLocal(product, sale.localId),
         }
         const unitPrice = line.unitPrice ?? product?.salePrice ?? 0
-        const averageCost = product?.averageCost ?? 0
+        const averageCost = line.unitCostAtSale ?? averageCostForLocal(product, sale.localId)
         current.units += line.quantity
         current.sales += unitPrice * line.quantity
         current.profit += (unitPrice - averageCost) * line.quantity
+        current.averageCost = ((current.averageCost * (current.units - line.quantity))
+          + averageCost * line.quantity) / current.units
         productMap.set(key, current)
       }
     }
@@ -663,7 +837,9 @@ export async function getReports(
       .sort((left, right) => right.units - left.units)
     const soldNames = new Set(productSummaries.map((item) => item.productName))
     const productsWithoutMovement = products
-      .filter((product) => product.status === 'active' && !soldNames.has(product.name))
+      .filter((product) => product.status === 'active'
+        && (!productId || product.id === productId)
+        && !soldNames.has(product.name))
       .map((product) => product.name)
     const sellerMap = new Map<string, ReportSellerDamage>()
     for (const record of damageRecords) {
@@ -675,19 +851,36 @@ export async function getReports(
         lossAtCost: 0,
       }
       current.units += record.quantity
-      current.lossAtCost += record.quantity * (product?.averageCost ?? 0)
+      current.lossAtCost += damageLossAtCost(record, product)
       sellerMap.set(record.sellerId, current)
     }
     const salesTotal = sales
       .filter((sale) => sale.status !== 'Anulada')
       .reduce((sum, sale) => sum + sale.total, 0)
     const cost = localSummaries.reduce((sum, local) => sum + local.cost, 0)
-    const profit = salesTotal - cost
+    const profit = sales.filter((sale) => sale.status !== 'Anulada').reduce((sum, sale) => (
+      sum + sale.lines.reduce((lineSum, line) => {
+        const product = products.find((item) => item.id === line.productId)
+          ?? products.find((item) => item.name === line.productName)
+        const unitPrice = line.unitPrice ?? product?.salePrice ?? 0
+        const unitCost = line.unitCostAtSale ?? averageCostForLocal(product, sale.localId)
+        return lineSum + (unitPrice - unitCost) * line.quantity
+      }, 0)
+    ), 0)
     const losses = damageRecords.reduce((sum, record) => {
       const product = products.find((item) => item.id === record.productId)
-      return sum + record.quantity * (product?.averageCost ?? 0)
-    }, 0)
+      return sum + damageLossAtCost(record, product)
+    }, 0) + sales.filter((sale) => sale.status !== 'Anulada').reduce((sum, sale) => sum + sale.lines.reduce((lineSum, line) => {
+      const product = products.find((item) => item.id === line.productId)
+        ?? products.find((item) => item.name === line.productName)
+      const unitPrice = line.unitPrice ?? product?.salePrice ?? 0
+      const unitCost = line.unitCostAtSale ?? averageCostForLocal(product, sale.localId)
+      return lineSum + Math.max(0, unitCost - unitPrice) * line.quantity
+    }, 0), 0) + physicalRecords.reduce((sum, record) => (
+      sum + physicalInventoryLossValue(record, productId)
+    ), 0)
     const stock = await getStockReport(localIds, localNames)
+    const reportStock = stock.products.filter((item) => !productId || item.productId === productId)
     return {
       salesCount: sales.filter((sale) => sale.status !== 'Anulada').length,
       salesTotal,
@@ -699,9 +892,9 @@ export async function getReports(
       products: productSummaries,
       productsWithoutMovement,
       damagedBySeller: [...sellerMap.values()].sort((left, right) => right.lossAtCost - left.lossAtCost),
-      postSales: postSalesRecords(postSaleRecords, localNames),
-      stock: stock.products,
-      stockTotalValue: stock.totalValue,
+      postSales: postSalesRecords(reportPostSaleRecords, localNames),
+      stock: reportStock,
+      stockTotalValue: reportStock.reduce((sum, item) => sum + item.totalValue, 0),
     }
   } catch (error) {
     if (error instanceof ReportesServiceError) throw error

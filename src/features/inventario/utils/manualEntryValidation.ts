@@ -33,10 +33,15 @@ export function validateManualEntryLine(
   const category = categories.find((candidate) => (
     candidate.id === line.categoryId && candidate.status === 'active'
   ))
+  const selectedCategory = categories.find((candidate) => candidate.id === line.categoryId)
   const quantity = Number(line.quantity)
   const unitCost = Number(line.unitCost)
   if (!productName) errors.productName = 'Escribe el nombre del producto.'
-  if (!product && !category) errors.categoryId = 'Selecciona una categoría activa para el producto nuevo.'
+  if (!product && line.categoryId && !category) {
+    errors.categoryId = selectedCategory
+      ? 'Selecciona una categoría activa.'
+      : 'La categoría seleccionada ya no existe.'
+  }
   if (!line.quantity || !Number.isInteger(quantity) || quantity <= 0) {
     errors.quantity = 'La cantidad debe ser un número entero mayor a cero.'
   }

@@ -10,6 +10,7 @@ import { NotificationContext } from './notification-context'
 import {
   listNotifications,
   markNotificationAsRead,
+  markNotificationsAsRead,
 } from './notificationsService'
 import { scopeNotifications } from './scopeNotifications'
 import type { NotificationRecord } from './types'
@@ -62,21 +63,11 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   const markAllAsRead = useCallback(async () => {
     const unread = notifications.filter((notification) => !notification.read)
-    const results = await Promise.allSettled(unread.map(({ id }) => markNotificationAsRead(id)))
-    const successfulIds = new Set(
-      unread.filter((_, index) => results[index]?.status === 'fulfilled').map(({ id }) => id),
-    )
-    if (successfulIds.size) {
-      setNotifications((current) => current.map((item) => (
-        successfulIds.has(item.id) ? { ...item, read: true } : item
-      )))
-    }
-    if (successfulIds.size !== unread.length) {
-      const firstFailure = results.find((result) => result.status === 'rejected')
-      throw firstFailure?.status === 'rejected'
-        ? firstFailure.reason
-        : new Error('No fue posible marcar todas las notificaciones como leídas.')
-    }
+    await markNotificationsAsRead(unread.map(({ id }) => id))
+    const readIds = new Set(unread.map(({ id }) => id))
+    setNotifications((current) => current.map((item) => (
+      readIds.has(item.id) ? { ...item, read: true } : item
+    )))
   }, [notifications])
 
   const value = useMemo(() => ({

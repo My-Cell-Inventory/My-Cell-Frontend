@@ -62,10 +62,20 @@ export function ProductFormDialog({
     const invalid: typeof invalidFields = []
     if (!values.name.trim()) invalid.push('name')
     if (!values.categoryId) invalid.push('categoryId')
-    if (values.minimumStock === null || values.minimumStock < 0) invalid.push('minimumStock')
-    if (values.warrantyDays === null || values.warrantyDays < 0) invalid.push('warrantyDays')
-    if (values.salePrice !== null && values.salePrice <= 0) invalid.push('salePrice')
-    if (margin !== null && margin < 0) invalid.push('margin')
+    if (
+      values.minimumStock === null
+      || !Number.isInteger(values.minimumStock)
+      || values.minimumStock < 0
+    ) invalid.push('minimumStock')
+    if (
+      values.warrantyDays === null
+      || !Number.isInteger(values.warrantyDays)
+      || values.warrantyDays < 0
+    ) invalid.push('warrantyDays')
+    if (values.salePrice !== null && (!Number.isFinite(values.salePrice) || values.salePrice <= 0)) {
+      invalid.push('salePrice')
+    }
+    if (margin !== null && (!Number.isFinite(margin) || margin < 0)) invalid.push('margin')
     if (invalid.length) {
       setInvalidFields(invalid)
       setError('Revisa los campos marcados antes de guardar.')
@@ -112,6 +122,12 @@ export function ProductFormDialog({
               disabled={isSaving}
             />
             {serverErrors.name && <small className="users-field-error">{serverErrors.name}</small>}
+            {product && values.name.trim() !== product.name && (
+              <small className="product-name-change-warning" role="note">
+                Al cambiar el nombre, las próximas cargas deberán usar el nuevo; si el proveedor
+                conserva el anterior, se registrará como un producto nuevo.
+              </small>
+            )}
           </label>
 
           <div className="users-form-grid">
@@ -155,9 +171,15 @@ export function ProductFormDialog({
                 min="0"
                 value={values.minimumStock}
                 aria-invalid={fieldInvalid('minimumStock')}
+                aria-describedby={invalidFields.includes('minimumStock') ? 'product-minimum-stock-error' : undefined}
                 onChange={(event) => updateNumber('minimumStock', event.target.value)}
                 disabled={isSaving}
               />
+                {invalidFields.includes('minimumStock') && (
+                  <small className="users-field-error" id="product-minimum-stock-error">
+                    Ingresa un número entero igual o mayor a cero.
+                  </small>
+                )}
               {serverErrors.minimumStock && <small className="users-field-error">{serverErrors.minimumStock}</small>}
             </label>
 
@@ -169,9 +191,15 @@ export function ProductFormDialog({
                 min="0"
                 value={values.warrantyDays}
                 aria-invalid={fieldInvalid('warrantyDays')}
+                aria-describedby={invalidFields.includes('warrantyDays') ? 'product-warranty-days-error' : undefined}
                 onChange={(event) => updateNumber('warrantyDays', event.target.value)}
                 disabled={isSaving}
               />
+              {invalidFields.includes('warrantyDays') && (
+                <small className="users-field-error" id="product-warranty-days-error">
+                  Ingresa un número entero igual o mayor a cero.
+                </small>
+              )}
               {serverErrors.warrantyDays && <small className="users-field-error">{serverErrors.warrantyDays}</small>}
             </label>
           </div>

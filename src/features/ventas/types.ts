@@ -36,6 +36,7 @@ export interface SaleRecordLine {
   productName: string
   quantity: number
   unitPrice?: number
+  unitCostAtSale?: number
   claimedQuantity?: number
   warrantyDays?: number
   warrantyExpiresAt?: string

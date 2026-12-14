@@ -126,7 +126,7 @@ export function UsersPermissionsScreen() {
       userRole: actor.role,
       store: values.role === 'ENCARGADO' ? values.assignedStore : 'Todos los locales',
       action: 'Usuarios',
-      detail: `Registró a ${created.firstName} ${created.lastName} como ${getRoleName(created.role)}`,
+      detail: `Registró a ${created.firstName} ${created.lastName} como ${getRoleName(created.role)}; aceptó el aviso de mayoría de edad`,
     })
     showToast(
       created.role === 'ENCARGADO' ? 'Encargado registrado' : 'Dueño registrado',

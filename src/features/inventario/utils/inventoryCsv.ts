@@ -223,10 +223,6 @@ export function parseInventoryLoadCsv(
     if (existingProduct && selectedCategory && selectedCategory.id !== existingProduct.categoryId) {
       rowErrors.push(`el producto existente pertenece a la categoría "${existingProduct.categoryName}"`)
     }
-    if (!existingProduct && !categoryName) {
-      rowErrors.push('indica una categoría para el producto nuevo')
-    }
-
     if (rowErrors.length) {
       errors.push(`Fila ${rowNumber}: ${rowErrors.join('; ')}.`)
       return

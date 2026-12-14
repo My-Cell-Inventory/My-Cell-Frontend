@@ -51,11 +51,22 @@ describe('navigation configuration', () => {
     ])
   })
 
-  it('returns no module navigation or quick actions when none are enabled', () => {
+  it('always grants the principal owner every module', () => {
     const user = createUser('DUEÑO_PRINCIPAL', [])
 
-    expect(getNavigationItems(user)).toEqual([])
-    expect(getQuickActions(user)).toEqual([])
+    expect(getNavigationItems(user).map((item) => item.key)).toEqual([
+      'identity',
+      'stores',
+      'catalog',
+      'inventory',
+      'sales',
+      'cash',
+      'after-sales',
+      'stock-control',
+      'reports',
+      'audit',
+    ])
+    expect(getQuickActions(user).length).toBeGreaterThan(0)
   })
 
   it('only exposes quick actions whose module is present in the sidebar', () => {

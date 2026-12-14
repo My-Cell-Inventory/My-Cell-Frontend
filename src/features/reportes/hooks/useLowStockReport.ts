@@ -6,10 +6,11 @@ import { ReportesServiceError } from '../types'
 export function useLowStockReport(
   localIds: string[],
   localNames: Record<string, string>,
+  productId?: string,
 ) {
   const localKey = useMemo(() => JSON.stringify([localIds, localNames]), [localIds, localNames])
   const [reloadVersion, setReloadVersion] = useState(0)
-  const requestKey = `${localKey}:${reloadVersion}`
+  const requestKey = `${localKey}:${productId ?? ''}:${reloadVersion}`
   const [result, setResult] = useState<{
     key: string
     products: LowStockReportProduct[]
@@ -20,7 +21,7 @@ export function useLowStockReport(
     let active = true
     if (!localIds.length) return () => { active = false }
 
-    getLowStockReport(localIds, localNames)
+    getLowStockReport(localIds, localNames, productId)
       .then((products) => {
         if (active) setResult({ key: requestKey, products, error: '' })
       })
@@ -35,7 +36,7 @@ export function useLowStockReport(
         })
       })
     return () => { active = false }
-  }, [localIds, localNames, requestKey])
+  }, [localIds, localNames, productId, requestKey])
 
   const reload = useCallback(() => setReloadVersion((version) => version + 1), [])
   const isCurrent = result.key === requestKey

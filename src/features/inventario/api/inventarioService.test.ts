@@ -324,6 +324,7 @@ describe('manual inventory entry API', () => {
         productos_existentes: [{ nombre: 'Funda iPhone' }],
         errores: [],
         total: 225000,
+        file_token: 'preview-token-2',
       },
     })
 
@@ -332,6 +333,7 @@ describe('manual inventory entry API', () => {
       existingProductCount: 1,
       errors: [],
       total: 225000,
+      fileToken: 'preview-token-2',
     })
 
     expect(request.post).toHaveBeenCalledWith(
@@ -350,6 +352,22 @@ describe('manual inventory entry API', () => {
       type: file.type,
     })
     expect(formData.get('id_local')).toBe('local-2')
+  })
+
+  it('rejects a CSV preview that has no confirmation token', async () => {
+    request.post.mockResolvedValueOnce({
+      data: {
+        productos_nuevos: [],
+        productos_existentes: [{ nombre: 'Funda iPhone' }],
+        errores: [],
+        total: 13500,
+      },
+    })
+
+    await expect(uploadCsvPreview(new File(['data'], 'carga.csv'), 'local-2')).rejects.toMatchObject({
+      status: 500,
+      message: 'La vista previa no generó un token para confirmar la carga. Vuelve a validar el archivo.',
+    })
   })
 
   it.each([
@@ -454,29 +472,25 @@ describe('manual inventory entry API', () => {
     }, { mycellSkipGlobalErrorToast: true })
   })
 
-  it('creates a typed supplier before registering the carga', async () => {
+  it('sends a new supplier name with the carga so the operation can create both atomically', async () => {
     request.get
       .mockResolvedValueOnce({ data: { proveedores: [] } })
       .mockResolvedValueOnce({ data: { cargas: [] } })
-    request.post
-      .mockResolvedValueOnce({ data: { id_proveedor: 42, nombre: 'Proveedor Nuevo' } })
-      .mockResolvedValueOnce({ data: { id_carga: 29 } })
+    request.post.mockResolvedValueOnce({ data: { id_carga: 29 } })
 
     await expect(registerManualEntry({
       ...manualEntry,
       supplierId: '',
       supplierName: '  Proveedor Nuevo ',
     })).resolves.toMatchObject({
-      supplierId: '42',
+      supplierId: '',
       supplierName: 'Proveedor Nuevo',
       id: '29',
     })
 
-    expect(request.post).toHaveBeenNthCalledWith(1, '/proveedores', {
-      nombre: 'Proveedor Nuevo',
-    }, { mycellSkipGlobalErrorToast: true })
-    expect(request.post).toHaveBeenNthCalledWith(2, '/cargas', expect.objectContaining({
-      id_proveedor: '42',
+    expect(request.post).toHaveBeenCalledTimes(1)
+    expect(request.post).toHaveBeenCalledWith('/cargas', expect.objectContaining({
+      nombre_proveedor: 'Proveedor Nuevo',
     }), { mycellSkipGlobalErrorToast: true })
   })
 
@@ -503,16 +517,8 @@ describe('manual inventory entry API', () => {
     }), { mycellSkipGlobalErrorToast: true })
   })
 
-  it('creates new pending products before submitting their load lines', async () => {
+  it('sends new product data in the same carga operation', async () => {
     request.get.mockResolvedValueOnce({ data: { cargas: [] } })
-    productService.listProducts.mockResolvedValue([])
-    productService.createProduct.mockResolvedValue({
-      id: 'product-new-9',
-      name: 'Funda iPhone 15 azul',
-      categoryId: 'category-2',
-      categoryName: 'Fundas',
-      status: 'active',
-    })
     request.post.mockResolvedValueOnce({ data: { id_carga: 28 } })
     const newProductEntry = {
       ...manualEntry,
@@ -525,21 +531,15 @@ describe('manual inventory entry API', () => {
 
     await registerManualEntry(newProductEntry)
 
-    expect(productService.createProduct).toHaveBeenCalledWith({
-      name: 'Funda iPhone 15 azul',
-      categoryId: 'category-2',
-      margin: null,
-      salePrice: null,
-      minimumStock: 2,
-      warrantyDays: 30,
-    }, { skipGlobalErrorToast: true })
     expect(request.post).toHaveBeenCalledWith('/cargas', expect.objectContaining({
       lineas: [{
-        id_producto: 'product-new-9',
+        nombre_producto: 'Funda iPhone 15 azul',
+        id_categoria: 'category-2',
         cantidad: 3,
         costo_unitario: 4500,
       }],
     }), { mycellSkipGlobalErrorToast: true })
+    expect(productService.createProduct).not.toHaveBeenCalled()
   })
 
   it('loads persistent load history and maps its detail lines', async () => {

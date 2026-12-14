@@ -300,6 +300,14 @@ describe('physical inventory API', () => {
   })
 
   it('maps closure validation errors and conflicts without changing the count request', async () => {
+    await expect(closePhysicalInventory('21', {
+      ...closeRequest,
+      observation: '   ',
+    })).rejects.toMatchObject({
+      status: 400,
+      fieldErrors: { observation: 'Registra una observación para cerrar el inventario.' },
+    })
+
     vi.mocked(http.patch).mockRejectedValueOnce(apiError(400, {
       errors: [{ loc: ['body', 'monto_resultante'], msg: 'Monto obligatorio.' }],
     }) as never)

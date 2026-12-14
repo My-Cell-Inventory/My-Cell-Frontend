@@ -42,7 +42,11 @@ export function PendingProductCard({
       setError('Selecciona una categoría para el producto.')
       return
     }
-    if (salePrice === null || salePrice <= 0) {
+    if (margin === null || !Number.isFinite(margin) || margin < 0) {
+      setError('Ingresa un margen válido igual o mayor a cero.')
+      return
+    }
+    if (salePrice === null || !Number.isFinite(salePrice) || salePrice <= 0) {
       setError('Define un precio de venta mayor a $0.')
       return
     }

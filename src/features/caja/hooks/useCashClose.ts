@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useAuth } from '../../../shared/hooks/useAuth'
+import { useNotifications } from '../../../shared/notifications/useNotifications'
 import { useToast } from '../../../shared/ui/toast/useToast'
+import { createDemoSystemNotification } from '../../../shared/notifications/notificationsService'
+import { recordDemoAuditEntry } from '../../users/api/usersService'
 import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
 import {
   CajaServiceError,
@@ -19,6 +23,8 @@ export function useCashClose(
   closedBy: string,
   demoExpectedAmount: number,
 ) {
+  const { user } = useAuth()
+  const { reload: reloadNotifications } = useNotifications()
   const { showToast } = useToast()
   const [reloadVersion, setReloadVersion] = useState(0)
   const requestKey = `${localId}:${localName}:${reloadVersion}`
@@ -109,6 +115,30 @@ export function useCashClose(
         error: '',
       }))
       showToast('Cierre registrado', 'success')
+      try {
+        await recordDemoAuditEntry({
+          userName: user?.name ?? closedBy,
+          userRole: user?.role ?? 'DUEÑO_PRINCIPAL',
+          store: localName,
+          action: 'Caja',
+          detail: `Cerró caja: esperado $${closure.expectedAmount}, contado $${closure.countedAmount}, diferencia $${closure.difference}`,
+        })
+      } catch {
+        showToast('Cierre registrado, pero no se pudo actualizar la bitácora.', 'error')
+      }
+      try {
+        if (isDemoAuthEnabled && closure.difference !== 0) {
+          createDemoSystemNotification({
+            type: 'caja',
+            message: `Cierre de caja con diferencia de $${Math.abs(closure.difference).toLocaleString('es-CO')} en ${localName}`,
+            store: localName,
+            storeId: localId,
+          })
+        }
+        await reloadNotifications()
+      } catch {
+        showToast('Cierre registrado, pero no se pudo actualizar las notificaciones.', 'error')
+      }
       return true
     } catch (requestError) {
       const serviceError = requestError instanceof CajaServiceError
@@ -137,9 +167,11 @@ export function useCashClose(
     expectedResult.amount,
     localId,
     localName,
+    reloadNotifications,
     reload,
     requestKey,
     showToast,
+    user,
   ])
 
   const expectedAmount = isDemoAuthEnabled

@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { EmptyState } from '../../../shared/layout/EmptyState'
 import { useAuth } from '../../../shared/hooks/useAuth'
+import { useToast } from '../../../shared/ui/toast/useToast'
 import { useLocalSelection } from '../../../shared/hooks/useLocalSelection'
 import { findDemoAccountByDocument } from '../../identity/demo/demoCredentials'
 import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
@@ -10,6 +11,7 @@ import { useAnularVenta } from '../hooks/useAnularVenta'
 import { useSalesHistory } from '../hooks/useSalesHistory'
 import type { SaleRecord, SaleRecordLine } from '../types'
 import { AnularVentaModal } from '../components/AnularVentaModal'
+import { recordDemoAuditEntry } from '../../users/api/usersService'
 
 type SalesActivityMode = 'history' | 'daily' | 'search'
 const noSalesLocals: SalesLocalOption[] = []
@@ -269,6 +271,7 @@ function SalesList({
 }
 
 function SaleLookupResult({ sale }: { sale: SaleRecord }) {
+  const isCancelled = saleStatus(sale.status).className === 'is-cancelled'
   return (
     <section className="sale-lookup-result" aria-label={`Venta ${sale.saleNumber}`}>
       <header>
@@ -278,16 +281,18 @@ function SaleLookupResult({ sale }: { sale: SaleRecord }) {
       {sale.lines.length ? (
         <ul className="sale-lookup-lines">
           {sale.lines.map((line, index) => {
-            const hasWarranty = (line.warrantyDays ?? 0) > 0
-              || Boolean(line.warrantyExpiresAt)
-              || line.warrantyCurrent !== undefined
+            const hasWarranty = line.warrantyDays !== undefined
+              ? line.warrantyDays > 0
+              : Boolean(line.warrantyExpiresAt) || line.warrantyCurrent !== undefined
             const expiration = line.warrantyExpiresAt
               ?? (hasWarranty && line.warrantyDays !== undefined
-                ? dateAfterDays(sale.soldAt.slice(0, 10), line.warrantyDays)
+                ? dateAfterDays(dateOnlyInBogota(sale.soldAt), line.warrantyDays)
                 : '')
-            const isValid = hasWarranty
+            const isValid = hasWarranty && !isCancelled
               ? line.warrantyCurrent ?? (expiration ? expiration >= todayInBogota() : undefined)
-              : undefined
+              : hasWarranty
+                ? false
+                : undefined
             const warrantyText = !hasWarranty
               ? 'Sin garantía'
               : line.warrantyDays === undefined
@@ -299,11 +304,13 @@ function SaleLookupResult({ sale }: { sale: SaleRecord }) {
                   <strong>{line.productName}</strong>
                   <small>
                     {warrantyText}
-                    {expiration ? ` · vence ${formatDate(expiration)}` : ''}
+                    {hasWarranty && expiration ? ` · vence ${formatDate(expiration)}` : ''}
                   </small>
                 </div>
                 {!hasWarranty ? (
                   <span className="sales-warranty-badge is-unknown">Sin garantía</span>
+                ) : isCancelled ? (
+                  <span className="sales-warranty-badge is-expired">Venta anulada · no vigente</span>
                 ) : isValid !== undefined ? (
                   <span className={`sales-warranty-badge ${isValid ? 'is-valid' : 'is-expired'}`}>
                     {isValid ? 'Garantía vigente' : 'Garantía vencida'}
@@ -327,11 +334,13 @@ function SaleLookupResult({ sale }: { sale: SaleRecord }) {
 
 export function SalesActivityScreen({ mode }: { mode: SalesActivityMode }) {
   const { user } = useAuth()
+  const { showToast } = useToast()
   const localSelection = useLocalSelection()
   const demoAccount = user && isDemoAuthEnabled
     ? findDemoAccountByDocument(user.documentNumber)
     : undefined
   const isOwner = user?.role !== 'ENCARGADO'
+  const effectiveMode = !isOwner && mode === 'history' ? 'daily' : mode
   const assignedLocalId = user?.assignedStoreId ?? demoAccount?.assignedStoreId ?? ''
   const assignedLocalName = user?.assignedStore ?? demoAccount?.assignedStore ?? 'Local asignado'
   const selectedLocal = localSelection.locals.find(
@@ -353,7 +362,7 @@ export function SalesActivityScreen({ mode }: { mode: SalesActivityMode }) {
     localSelection.selectedLocalId,
     selectedLocal,
   ])
-  const dailyLocals = mode === 'daily' ? targetLocals : noSalesLocals
+  const dailyLocals = effectiveMode === 'daily' ? targetLocals : noSalesLocals
   const [today] = useState(todayInBogota)
   const [fromDate, setFromDate] = useState(() => daysBefore(todayInBogota(), 7))
   const [toDate, setToDate] = useState(today)
@@ -362,7 +371,7 @@ export function SalesActivityScreen({ mode }: { mode: SalesActivityMode }) {
     to: today,
   })
   const [dateError, setDateError] = useState('')
-  const historyLocals = mode === 'history' ? targetLocals : noSalesLocals
+  const historyLocals = effectiveMode === 'history' ? targetLocals : noSalesLocals
   const daily = useDailySales(dailyLocals)
   const history = useSalesHistory(historyLocals, appliedRange.from, appliedRange.to)
   const cancellation = useAnularVenta()
@@ -405,6 +414,17 @@ export function SalesActivityScreen({ mode }: { mode: SalesActivityMode }) {
 
   const handleCancelSale = async (sale: SaleRecord, reason: string) => {
     if (await cancellation.submit(sale.id, reason)) {
+      try {
+        await recordDemoAuditEntry({
+          userName: user?.name ?? 'Usuario',
+          userRole: user?.role ?? 'DUEÑO_PRINCIPAL',
+          store: sale.localName,
+          action: 'Venta',
+          detail: `Anuló la venta #${sale.saleNumber}. Motivo: ${reason}`,
+        })
+      } catch {
+        showToast('Venta anulada, pero no se pudo actualizar la bitácora.', 'error')
+      }
       setSaleToCancel(null)
       history.reload()
     }
@@ -442,7 +462,7 @@ export function SalesActivityScreen({ mode }: { mode: SalesActivityMode }) {
     )
   }
 
-  if (mode === 'history') {
+  if (effectiveMode === 'history') {
     const activeSales = history.sales.filter((sale) => saleStatus(sale.status).className === 'is-active')
     const total = activeSales.reduce((sum, sale) => sum + sale.total, 0)
     const profits = isOwner ? activeSales.filter((sale) => sale.profit !== undefined) : []
@@ -537,14 +557,21 @@ export function SalesActivityScreen({ mode }: { mode: SalesActivityMode }) {
     )
   }
 
-  if (mode === 'daily') {
-    const localLabel = assignedLocalName
+  if (effectiveMode === 'daily') {
+    const localLabel = !isOwner
+      ? assignedLocalName
+      : localSelection.selectedLocalId === 'all'
+        ? 'Todos los locales'
+        : selectedLocal?.name ?? 'Local seleccionado'
     return (
       <section className="sales-activity-content" aria-labelledby="sales-activity-title">
         <header className="sales-activity-heading">
           <div>
             <h1 id="sales-activity-title">Ventas</h1>
-            <p>Registra las ventas de {localLabel}. Solo ves las ventas del día.</p>
+            <p>
+              Consulta las ventas de hoy de {localLabel.toLocaleLowerCase()}.
+              {!isOwner && ' Solo ves las ventas de tu local asignado.'}
+            </p>
           </div>
         </header>
         <section className="sales-activity-panel sales-daily-panel">
@@ -567,7 +594,9 @@ export function SalesActivityScreen({ mode }: { mode: SalesActivityMode }) {
             <>
               <SalesList
                 sales={daily.sales}
-                isOwner={false}
+                isOwner={isOwner}
+                showDate={isOwner}
+                showLocal={isOwner}
                 emptyMessage="Sin ventas registradas hoy."
               />
               <div className="sales-cash-summary" aria-label="Resumen de caja">

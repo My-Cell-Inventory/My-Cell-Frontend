@@ -7,6 +7,7 @@ import {
   listSellers,
   updateLocal,
   updateSeller,
+  updateSellerStatus,
 } from './localesService'
 import { listManagedUsers } from '../../users/api/usersService'
 
@@ -157,6 +158,19 @@ describe('locales service', () => {
       status: 'active',
       salesCount: seller.salesCount,
       damagedCount: seller.damagedCount,
+    })
+  })
+
+  it('keeps seller history counters and record when deactivated', async () => {
+    const sellers = await listSellers('demo-local-centro')
+    const seller = sellers.find((candidate) => candidate.id === 'demo-seller-kevin')
+    if (!seller) throw new Error('Expected seeded Centro seller')
+
+    await updateSellerStatus(seller, 'inactive')
+
+    await expect(listSellers('demo-local-centro')).resolves.toContainEqual({
+      ...seller,
+      status: 'inactive',
     })
   })
 })

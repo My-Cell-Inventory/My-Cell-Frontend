@@ -140,14 +140,16 @@ export function DashboardPage() {
           </div>
         )
         : <EmptyState message="No tienes acciones rápidas disponibles" />}
-      <Suspense fallback={(
-        <div className="inventory-reminder-widget inventory-reminder-skeleton" role="status" aria-label="Cargando recordatorios">
-          <span />
-          <span />
-        </div>
-      )}>
-        <InventoryReminder />
-      </Suspense>
+      {user.enabledModules.includes('stock-control') && (
+        <Suspense fallback={(
+          <div className="inventory-reminder-widget inventory-reminder-skeleton" role="status" aria-label="Cargando recordatorios">
+            <span />
+            <span />
+          </div>
+        )}>
+          <InventoryReminder />
+        </Suspense>
+      )}
     </section>
   )
 }

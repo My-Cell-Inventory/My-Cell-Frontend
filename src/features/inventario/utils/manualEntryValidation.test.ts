@@ -24,7 +24,7 @@ const category: ProductCategory = {
 }
 
 describe('manual inventory line validation', () => {
-  it('marks a missing product name, category, non-integer quantity and non-positive cost', () => {
+  it('marks a missing product name, non-integer quantity and non-positive cost', () => {
     const result = validateManualEntryLine({
       key: 0,
       productName: '',
@@ -35,7 +35,6 @@ describe('manual inventory line validation', () => {
 
     expect(result.errors).toEqual({
       productName: 'Escribe el nombre del producto.',
-      categoryId: 'Selecciona una categoría activa para el producto nuevo.',
       quantity: 'La cantidad debe ser un número entero mayor a cero.',
       unitCost: 'El costo unitario debe ser mayor a cero.',
     })
@@ -75,6 +74,27 @@ describe('manual inventory line validation', () => {
         categoryId: category.id,
         productName: 'Funda iPhone 15 azul',
         categoryName: category.name,
+        quantity: 3,
+        unitCost: 4500,
+      },
+      errors: {},
+    })
+
+  })
+
+  it('accepts a new product without a category so it can be completed later', () => {
+    expect(validateManualEntryLine({
+      key: 0,
+      productName: 'Cargador USB-C',
+      categoryId: '',
+      quantity: '3',
+      unitCost: '4500',
+    }, [product], [category])).toEqual({
+      value: {
+        productId: '',
+        categoryId: '',
+        productName: 'Cargador USB-C',
+        categoryName: '',
         quantity: 3,
         unitCost: 4500,
       },

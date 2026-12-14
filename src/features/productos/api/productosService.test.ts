@@ -57,7 +57,7 @@ describe('productos service', () => {
     await expect(getProductCost('demo-product-1', 'demo-local-centro')).resolves.toEqual({
       averageCost: 4500,
       margin: 167,
-      suggestedPrice: 12000,
+      suggestedPrice: 12015,
     })
   })
 
@@ -92,6 +92,53 @@ describe('productos service', () => {
       hasMovements: true,
     })
 
+  })
+
+  it('calculates and returns the average cost independently for each local', async () => {
+    applyDemoStockEntry('demo-local-centro', [{
+      productId: 'demo-product-1',
+      quantity: 5,
+      unitCost: 5000,
+    }])
+    applyDemoStockEntry('demo-local-unicentro', [{
+      productId: 'demo-product-1',
+      quantity: 2,
+      unitCost: 7000,
+    }])
+
+    await expect(getProductCost('demo-product-1', 'demo-local-centro')).resolves.toMatchObject({
+      averageCost: 4586,
+    })
+    await expect(getProductCost('demo-product-1', 'demo-local-unicentro')).resolves.toMatchObject({
+      averageCost: 4750,
+    })
+
+    const [centroProducts, unicentroProducts] = await Promise.all([
+      listProducts('demo-local-centro'),
+      listProducts('demo-local-unicentro'),
+    ])
+    expect(centroProducts.find((product) => product.id === 'demo-product-1')?.averageCost).toBe(4586)
+    expect(unicentroProducts.find((product) => product.id === 'demo-product-1')?.averageCost).toBe(4750)
+  })
+
+  it('restores a local average cost when a demo load is reversed', async () => {
+    applyDemoStockEntry('demo-local-centro', [{
+      productId: 'demo-product-1',
+      quantity: 5,
+      unitCost: 5000,
+    }])
+    reverseDemoStockEntry('demo-local-centro', [{
+      productId: 'demo-product-1',
+      quantity: 5,
+      unitCost: 5000,
+    }])
+
+    await expect(getProductCost('demo-product-1', 'demo-local-centro')).resolves.toMatchObject({
+      averageCost: 4500,
+    })
+    await expect(getProductCost('demo-product-1', 'demo-local-unicentro')).resolves.toMatchObject({
+      averageCost: 4500,
+    })
   })
 
   it('subtracts demo sale quantities from the selected local without changing average cost', async () => {
@@ -189,6 +236,7 @@ describe('productos service', () => {
     const products = await listProducts()
     const product = products.find((item) => item.id === 'demo-product-1')
     if (!product) throw new Error('Expected seeded product')
+    localStorage.setItem('mycell_user', JSON.stringify({ name: 'Dueño de prueba' }))
 
     await updateProduct(product, {
       name: product.name,
@@ -203,6 +251,7 @@ describe('productos service', () => {
     expect(records).toHaveLength(2)
     expect(records.map((record) => record.field).sort()).toEqual(['Margen', 'Precio'])
     expect(records.every((record) => record.productId === product.id)).toBe(true)
+    expect(records.every((record) => record.userName === 'Dueño de prueba')).toBe(true)
     await expect(listPriceHistory('demo-product-2')).resolves.toEqual([])
   })
 
@@ -302,6 +351,23 @@ describe('productos service', () => {
       salePrice: null,
       status: 'active',
       stockTotal: 0,
+    })
+  })
+
+  it('rejects fractional stock thresholds and warranty durations', async () => {
+    await expect(createProduct({
+      name: 'Producto con valores fraccionarios',
+      categoryId: 'cat-fundas',
+      margin: 100,
+      salePrice: null,
+      minimumStock: 1.5,
+      warrantyDays: 2.5,
+    })).rejects.toMatchObject({
+      status: 400,
+      fieldErrors: {
+        minimumStock: 'Ingresa un número entero igual o mayor a cero.',
+        warrantyDays: 'Ingresa un número entero igual o mayor a cero.',
+      },
     })
   })
 

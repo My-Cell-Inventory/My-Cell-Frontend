@@ -13,7 +13,11 @@ vi.mock('../../identity/demo/isDemoAuthEnabled', () => ({
   isDemoAuthEnabled: false,
 }))
 
-import { createManagedUser, listManagedUsers } from './usersService'
+import {
+  createManagedUser,
+  listManagedUsers,
+  UsersServiceError,
+} from './usersService'
 
 describe('managed users API local assignment', () => {
   beforeEach(() => {
@@ -65,5 +69,44 @@ describe('managed users API local assignment', () => {
       rol: 'encargado',
       id_local: '82',
     }))
+  })
+
+  it('refuses to create a user unless the age notice was accepted', async () => {
+    await expect(createManagedUser({
+      firstName: 'Carolina',
+      lastName: 'Pérez',
+      documentNumber: '12345678',
+      email: 'carolina@example.com',
+      role: 'ENCARGADO',
+      enabledModules: [],
+      assignedStore: 'Local Norte',
+      assignedStoreId: '82',
+      acceptedAge: false,
+    })).rejects.toMatchObject<Partial<UsersServiceError>>({
+      status: 400,
+      fieldErrors: { acceptedAge: 'Debes aceptar el aviso de mayoría de edad.' },
+    })
+    expect(request.post).not.toHaveBeenCalled()
+  })
+
+  it('fails closed when the API returns an unknown user role', async () => {
+    request.get.mockResolvedValueOnce({
+      data: {
+        usuarios: [{
+          id_usuario: 14,
+          nombres: 'Carolina',
+          apellidos: 'Pérez',
+          numero_documento: '12345678',
+          email: 'carolina@example.com',
+          rol: 'administrador',
+          estado: 'activo',
+        }],
+      },
+    })
+
+    await expect(listManagedUsers()).rejects.toMatchObject<Partial<UsersServiceError>>({
+      status: 502,
+      message: 'El servidor devolvió un rol de usuario no válido.',
+    })
   })
 })

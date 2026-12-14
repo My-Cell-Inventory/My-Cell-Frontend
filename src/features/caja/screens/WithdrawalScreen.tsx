@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../../../shared/hooks/useAuth'
+import { recordDemoAuditEntry } from '../../users/api/usersService'
 import { useLocalSelection } from '../../../shared/hooks/useLocalSelection'
 import { EmptyState } from '../../../shared/layout/EmptyState'
 import { useToast } from '../../../shared/ui/toast/useToast'
@@ -184,6 +185,17 @@ export function WithdrawalScreen() {
     )
     if (!movement) return
     cash.addMovement(movement)
+    try {
+      await recordDemoAuditEntry({
+        userName: user?.name ?? 'Usuario',
+        userRole: user?.role ?? 'DUEÑO_PRINCIPAL',
+        store: localName || assignedLocalName,
+        action: 'Caja',
+        detail: `Registró un retiro de $${request.amount.toLocaleString('es-CO')} por ${metadata.paymentMethodName}`,
+      })
+    } catch {
+      showToast('Retiro registrado, pero no se pudo actualizar la bitácora.', 'error')
+    }
     setIsWithdrawalOpen(false)
     showToast('Retiro registrado', 'success')
   }

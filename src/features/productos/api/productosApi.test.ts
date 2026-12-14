@@ -17,8 +17,10 @@ import {
   deleteProduct,
   ProductosServiceError,
   listCatalog,
+  getProductCost,
   listPendingProducts,
   listPriceHistory,
+  listProducts,
 } from './productosService'
 
 describe('product API queries', () => {
@@ -83,6 +85,65 @@ describe('product API queries', () => {
     expect(request.get).toHaveBeenCalledWith('/catalogo', {
       params: { local: 'local-7' },
       mycellSkipGlobalErrorToast: true,
+    })
+  })
+
+  it('does not expose pending or inactive products in the manager catalog', async () => {
+    request.get.mockResolvedValueOnce({
+      data: [
+        { id_producto: 41, nombre: 'Producto con precio', precio_venta: 12000, activo: true },
+        { id_producto: 42, nombre: 'Pendiente', precio_venta: null, activo: true },
+        { id_producto: 44, nombre: 'Pendiente sin precio informado', activo: true },
+        { id_producto: 43, nombre: 'Inactivo', precio_venta: 9000, activo: false },
+      ],
+    })
+
+    await expect(listCatalog('local-7')).resolves.toEqual([{
+      id: '41',
+      name: 'Producto con precio',
+      salePrice: 12000,
+    }])
+  })
+
+  it('maps per-local average cost and blocks deletion when movement status is omitted', async () => {
+    request.get.mockResolvedValueOnce({
+      data: [{
+        id_producto: 41,
+        nombre: 'Producto',
+        id_categoria: 7,
+        categoria: 'Accesorios',
+        costo_promedio: 5000,
+        costo_promedio_por_local: { 'local-7': 6500 },
+        margen: 100,
+        precio_venta: 12000,
+        stock_minimo: 3,
+        dias_garantia: 30,
+        stock_total: 4,
+        activo: true,
+      }],
+    })
+
+    await expect(listProducts('local-7')).resolves.toMatchObject([{
+      id: '41',
+      averageCost: 6500,
+      averageCostByLocal: { 'local-7': 6500 },
+      hasMovements: true,
+    }])
+  })
+
+  it('calculates the suggested price in the frontend from local cost and margin', async () => {
+    request.get.mockResolvedValueOnce({
+      data: {
+        costo_promedio: 4500,
+        margen: 167,
+        precio_sugerido: 12000,
+      },
+    })
+
+    await expect(getProductCost('product-1', 'local-7')).resolves.toEqual({
+      averageCost: 4500,
+      margin: 167,
+      suggestedPrice: 12015,
     })
   })
 

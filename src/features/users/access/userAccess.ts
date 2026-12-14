@@ -34,5 +34,6 @@ export function canAssignModules(actor: AuthUser, target: ManagedUser) {
 }
 
 export function canViewAudit(user: AuthUser) {
-  return user.role !== 'ENCARGADO' && user.enabledModules.includes('audit')
+  return user.role === 'DUEÑO_PRINCIPAL'
+    || (user.role === 'DUEÑO_SECUNDARIO' && user.enabledModules.includes('audit'))
 }

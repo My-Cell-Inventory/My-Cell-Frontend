@@ -70,6 +70,7 @@ export function AfterSalesOperationModal({
     && !isSubmitting
     && (type === 'Cambio'
       ? Boolean(replacement)
+        && (returnedCondition !== 'defective' || defectDescription.trim().length >= 4)
       : defectDescription.trim().length >= 4
         && (!deliverReplacement || Boolean(replacement)))
 
@@ -81,7 +82,9 @@ export function AfterSalesOperationModal({
       ...(type === 'Cambio' ? { returnedCondition } : {}),
       ...(type === 'Garantía'
         ? { defectDescription: defectDescription.trim(), deliverReplacement }
-        : {}),
+        : returnedCondition === 'defective'
+          ? { defectDescription: defectDescription.trim() }
+          : {}),
     })
   }
 
@@ -176,16 +179,34 @@ export function AfterSalesOperationModal({
                 </div>
               )}
               {returnedCondition === 'defective' && (
-                <p className="after-sales-modal-note">
-                  El producto con defecto no vuelve al stock disponible y queda registrado como garantía.
-                </p>
+                <>
+                  <label className="users-form-field" htmlFor="after-sales-change-defect">
+                    Descripción del defecto de fábrica
+                    <textarea
+                      id="after-sales-change-defect"
+                      rows={3}
+                      maxLength={500}
+                      value={defectDescription}
+                      disabled={isSubmitting}
+                      aria-invalid={Boolean(fieldErrors.defectDescription)}
+                      onChange={(event) => setDefectDescription(event.target.value)}
+                      placeholder="Ej. No enciende, no carga, falla de fábrica…"
+                    />
+                    {fieldErrors.defectDescription && (
+                      <small className="form-error" role="alert">{fieldErrors.defectDescription}</small>
+                    )}
+                  </label>
+                  <p className="after-sales-modal-note">
+                    El producto no vuelve al stock disponible y queda registrado en garantía.
+                  </p>
+                </>
               )}
               {fieldErrors.returnedCondition && <p className="form-error" role="alert">{fieldErrors.returnedCondition}</p>}
             </>
           ) : (
             <>
               <label className="users-form-field" htmlFor="after-sales-defect">
-                Descripción del defecto
+                Descripción del defecto de fábrica
                 <textarea
                   id="after-sales-defect"
                   rows={3}

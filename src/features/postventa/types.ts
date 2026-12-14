@@ -10,6 +10,8 @@ export interface AfterSalesRecord {
   recordedAt: string
   returnedProductName: string
   deliveredProductName: string
+  returnedCondition?: 'good' | 'defective'
+  defectDescription?: string
   detail: string
   priceDifference: number
   registeredBy: string

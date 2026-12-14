@@ -23,6 +23,7 @@ const request = {
   quantity: 3,
   date: '2026-12-12',
   observation: 'Se quebró al instalarlo',
+  unitCost: 2500,
 }
 
 function apiError(status: number, data: unknown) {
@@ -50,6 +51,8 @@ describe('damaged product API', () => {
         cantidad: 1,
         fecha_dano: '2026-12-10',
         observacion: 'Se quebró al instalarlo',
+        costo_unitario: 2500,
+        valor_perdida: 2500,
       }],
     } as never)
 
@@ -67,6 +70,8 @@ describe('damaged product API', () => {
       quantity: 1,
       date: '2026-12-10',
       observation: 'Se quebró al instalarlo',
+      unitCost: 2500,
+      lossValue: 2500,
     }])
     expect(http.get).toHaveBeenCalledWith('/danados', {
       params: {
@@ -86,6 +91,8 @@ describe('damaged product API', () => {
       sellerId: 'seller-4',
       quantity: 3,
       date: '2026-12-12',
+      unitCost: 2500,
+      lossValue: 7500,
     })
     expect(http.post).toHaveBeenCalledWith('/danados', {
       id_local: 'local-1',

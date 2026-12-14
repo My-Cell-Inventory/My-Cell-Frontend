@@ -84,7 +84,13 @@ describe('post-sale demo operations', () => {
       .toBe(24)
     expect(products.find((product) => product.id === 'demo-product-2')?.stockByLocal?.['demo-local-centro'])
       .toBe(5)
-    expect(getAfterSalesCashMovements('demo-local-centro', record.recordedAt.slice(0, 10)))
+    const recordedDateInBogota = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Bogota',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date(record.recordedAt))
+    expect(getAfterSalesCashMovements('demo-local-centro', recordedDateInBogota))
       .toMatchObject([{
         direction: 'expense',
         concept: `Diferencia por cambio · venta #${sale.saleNumber}`,
@@ -93,6 +99,31 @@ describe('post-sale demo operations', () => {
       }])
     expect(getAfterSalesClaimCounts(sale.saleNumber).get(0)).toBe(1)
     await expect(listAfterSalesRecords(['demo-local-centro'])).resolves.toContainEqual(record)
+  })
+
+  it('keeps a defective exchange return out of available stock and records its defect', async () => {
+    const { listProducts } = await import('../../productos/api/productosService')
+    const { registerAfterSalesOperation } = await import('./postventaService')
+    const sale = await createDemoSale('demo-product-1', 'Funda iPhone 14 negra', 12000)
+
+    const record = await registerAfterSalesOperation({
+      type: 'Cambio',
+      sale,
+      lineIndex: 0,
+      actorName: 'Laura Gómez',
+      newProductId: 'demo-product-2',
+      returnedCondition: 'defective',
+      defectDescription: 'No carga correctamente',
+    })
+
+    expect(record).toMatchObject({
+      returnedCondition: 'defective',
+      defectDescription: 'No carga correctamente',
+      detail: 'Con defecto de fábrica · se registra como garantía: No carga correctamente',
+    })
+    const products = await listProducts()
+    expect(products.find((product) => product.id === 'demo-product-1')?.stockByLocal?.['demo-local-centro'])
+      .toBe(23)
   })
 
   it('prevents a unit from being claimed twice', async () => {
@@ -216,6 +247,36 @@ describe('post-sale demo operations', () => {
     })).rejects.toMatchObject({
       status: 410,
       message: 'El plazo de garantía de este producto ya venció.',
+    })
+  })
+
+  it('rejects claims for products with a zero-day warranty', async () => {
+    const { registerAfterSalesOperation } = await import('./postventaService')
+    const sale = {
+      saleNumber: '9002',
+      localId: 'demo-local-centro',
+      localName: 'Local Centro',
+      soldAt: new Date().toISOString(),
+      lines: [{
+        productId: 'demo-product-1',
+        productName: 'Funda iPhone 14 negra',
+        quantity: 1,
+        unitPrice: 12000,
+        warrantyDays: 0,
+        warrantyCurrent: true,
+      }],
+    }
+
+    await expect(registerAfterSalesOperation({
+      type: 'Garantía',
+      sale,
+      lineIndex: 0,
+      actorName: 'Laura Gómez',
+      defectDescription: 'No carga',
+      deliverReplacement: false,
+    })).rejects.toMatchObject({
+      status: 400,
+      message: 'Este producto no tiene un plazo de garantía vigente.',
     })
   })
 })

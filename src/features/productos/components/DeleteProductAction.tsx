@@ -60,8 +60,11 @@ export function DeleteProductAction({
         className="button-secondary"
         type="button"
         onClick={() => setIsOpen(true)}
+        disabled={product.hasMovements}
         aria-label={`Eliminar ${product.name}`}
-        title={product.hasMovements ? 'El producto podría tener movimientos' : 'Eliminar producto'}
+        title={product.hasMovements
+          ? 'El producto tiene movimientos y solo se puede desactivar'
+          : 'Eliminar producto'}
       >
         Eliminar
       </button>

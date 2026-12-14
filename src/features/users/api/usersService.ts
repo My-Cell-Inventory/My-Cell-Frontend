@@ -145,12 +145,12 @@ interface ApiManagedUser {
   apellidos: string
   numero_documento: string
   email: string
-  rol: 'dueno' | 'dueno_principal' | 'dueno_secundario' | 'encargado'
+  rol: string
   tipo_dueno?: 'principal' | 'secundario'
   modulos?: string[]
   id_local?: string | number | null
   local_asignado?: string | null
-  estado?: 'activo' | 'inactivo'
+  estado?: string
 }
 
 interface ApiAuditEntry {
@@ -278,20 +278,43 @@ function writeDemoAuditEntries(entries: AuditEntry[]) {
 
 function mapApiRole(user: ApiManagedUser): ManagedUser['role'] {
   if (user.rol === 'encargado') return 'ENCARGADO'
-  if (user.rol === 'dueno_secundario' || user.tipo_dueno === 'secundario') {
+  if (user.rol === 'dueno_principal' || (user.rol === 'dueno' && user.tipo_dueno === 'principal')) {
+    return 'DUEÑO_PRINCIPAL'
+  }
+  if (user.rol === 'dueno_secundario' || (user.rol === 'dueno' && user.tipo_dueno === 'secundario')) {
     return 'DUEÑO_SECUNDARIO'
   }
-  return 'DUEÑO_PRINCIPAL'
+  throw new UsersServiceError('El servidor devolvió un rol de usuario no válido.', 502)
 }
 
 function mapApiUser(user: ApiManagedUser): ManagedUser {
+  if (
+    !user
+    || (typeof user.id_usuario !== 'string' && typeof user.id_usuario !== 'number')
+    || typeof user.nombres !== 'string'
+    || typeof user.apellidos !== 'string'
+    || typeof user.numero_documento !== 'string'
+    || typeof user.email !== 'string'
+    || (user.estado !== 'activo' && user.estado !== 'inactivo')
+    || (user.modulos !== undefined
+      && (!Array.isArray(user.modulos) || !user.modulos.every((module) => typeof module === 'string')))
+  ) {
+    throw new UsersServiceError('El servidor devolvió un usuario con formato no válido.', 502)
+  }
+  const role = mapApiRole(user)
+  if (
+    role === 'ENCARGADO'
+    && (user.id_local === undefined || user.id_local === null || String(user.id_local).trim() === '')
+  ) {
+    throw new UsersServiceError('El servidor devolvió un Encargado sin local asignado.', 502)
+  }
   return {
     id: String(user.id_usuario),
     firstName: user.nombres,
     lastName: user.apellidos,
     documentNumber: user.numero_documento,
     email: user.email,
-    role: mapApiRole(user),
+    role,
     enabledModules: user.modulos ?? [],
     assignedStore: user.local_asignado ?? null,
     assignedStoreId: user.id_local === undefined || user.id_local === null
@@ -422,8 +445,14 @@ export async function listManagedUsers(): Promise<ManagedUser[]> {
     const { data } = await http.get<{ usuarios: ApiManagedUser[] }>('/usuarios')
     return data.usuarios.map(mapApiUser)
   } catch (error) {
+    if (error instanceof UsersServiceError) throw error
     throw parseApiErrors(error)
   }
+}
+
+export function getDemoManagedUserByDocument(documentNumber: string): ManagedUser | undefined {
+  if (!isDemoAuthEnabled) return undefined
+  return readDemoUsers().find((user) => user.documentNumber === documentNumber)
 }
 
 export async function getManagedUserDetail(userId: string): Promise<ManagedUser> {
@@ -518,6 +547,13 @@ export async function updateManagedUserModules(
 }
 
 export async function createManagedUser(values: UserFormValues): Promise<ManagedUser> {
+  if (!values.acceptedAge) {
+    throw new UsersServiceError(
+      'Debes aceptar el aviso de mayoría de edad.',
+      400,
+      { acceptedAge: 'Debes aceptar el aviso de mayoría de edad.' },
+    )
+  }
   if (isDemoAuthEnabled) {
     await waitForDemo()
     const users = readDemoUsers()

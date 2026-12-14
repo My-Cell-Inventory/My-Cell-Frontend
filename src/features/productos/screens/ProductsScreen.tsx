@@ -127,6 +127,20 @@ export function ProductsScreen() {
         action: 'Productos',
         detail: `${selectedProduct ? 'Editó' : 'Creó'} el producto ${saved.name}${saved.salePrice === null ? ' como pendiente' : ''}`,
       })
+      if (
+        saved.salePrice !== null
+        && (!selectedProduct
+          || selectedProduct.salePrice !== saved.salePrice
+          || selectedProduct.margin !== saved.margin)
+      ) {
+        await recordDemoAuditEntry({
+          userName: actor.name,
+          userRole: actor.role,
+          store: 'Todos los locales',
+          action: 'Precios',
+          detail: `${selectedProduct ? 'Actualizó' : 'Definió'} precio de ${saved.name}: ${formatCurrency(selectedProduct?.salePrice ?? null)} -> ${formatCurrency(saved.salePrice)}; margen ${selectedProduct?.margin ?? '—'}% -> ${saved.margin ?? '—'}%`,
+        })
+      }
       showToast(saved.salePrice === null ? `${saved.name} guardado como pendiente de completar` : 'Producto guardado', 'success')
       closeForm()
       await reload()
@@ -205,6 +219,15 @@ export function ProductsScreen() {
         action: 'Productos',
         detail: `Completó ${saved.name}: precio ${formatCurrency(saved.salePrice)}`,
       })
+      if (saved.salePrice !== null) {
+        await recordDemoAuditEntry({
+          userName: actor.name,
+          userRole: actor.role,
+          store: 'Todos los locales',
+          action: 'Precios',
+          detail: `Definió precio de ${saved.name}: ${formatCurrency(saved.salePrice)}; margen ${saved.margin ?? '—'}%`,
+        })
+      }
       showToast(`${saved.name} ya está disponible para la venta`, 'success')
       await reload()
       return undefined
@@ -227,9 +250,25 @@ export function ProductsScreen() {
     try {
       if (selectedCategory) {
         await updateCategory(selectedCategory.id, values)
+        if (selectedCategory.defaultMargin !== values.defaultMargin) {
+          await recordDemoAuditEntry({
+            userName: actor.name,
+            userRole: actor.role,
+            store: 'Todos los locales',
+            action: 'Precios',
+            detail: `Actualizó el margen de la categoría ${values.name}: ${selectedCategory.defaultMargin}% -> ${values.defaultMargin}%`,
+          })
+        }
         showToast('Categoría actualizada', 'success')
       } else {
         await createCategory(values.name, values.defaultMargin)
+        await recordDemoAuditEntry({
+          userName: actor.name,
+          userRole: actor.role,
+          store: 'Todos los locales',
+          action: 'Precios',
+          detail: `Creó la categoría ${values.name} con margen ${values.defaultMargin}%`,
+        })
         showToast('Categoría creada', 'success')
       }
       setIsCategoryFormOpen(false)

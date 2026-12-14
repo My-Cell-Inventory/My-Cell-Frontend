@@ -4,6 +4,7 @@ import { useAuth } from '../../../shared/hooks/useAuth'
 import { useLocalSelection } from '../../../shared/hooks/useLocalSelection'
 import { createDemoAfterSalesNotification } from '../../../shared/notifications/notificationsService'
 import { useNotifications } from '../../../shared/notifications/useNotifications'
+import { recordDemoAuditEntry } from '../../users/api/usersService'
 import { useToast } from '../../../shared/ui/toast/useToast'
 import { findDemoAccountByDocument } from '../../identity/demo/demoCredentials'
 import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
@@ -89,6 +90,7 @@ function warrantyExpiration(line: SaleRecordLine, soldAt: string) {
 }
 
 function isWarrantyActive(line: SaleRecordLine, soldAt: string) {
+  if (line.warrantyDays !== undefined && line.warrantyDays <= 0) return false
   const expiration = warrantyExpiration(line, soldAt)
   if (line.warrantyCurrent !== undefined) return line.warrantyCurrent
   return Boolean(expiration && expiration >= dateOnlyInBogota(new Date().toISOString()))
@@ -124,6 +126,9 @@ function SaleLineCard({
   const remainingDays = expiration
     ? Math.ceil((Date.parse(`${expiration}T12:00:00Z`) - Date.parse(`${dateOnlyInBogota(new Date().toISOString())}T12:00:00Z`)) / 86_400_000)
     : undefined
+  const hasWarranty = line.warrantyDays !== undefined
+    ? line.warrantyDays > 0
+    : Boolean(line.warrantyExpiresAt || line.warrantyCurrent !== undefined)
   const warrantyActive = isWarrantyActive(line, sale.soldAt)
   const remainingUnits = Math.max(0, line.quantity - claimedQuantity)
   const canClaim = (changeEnabled || warrantyEnabled)
@@ -140,14 +145,18 @@ function SaleLineCard({
           {line.unitPrice !== undefined && ` · ${formatCurrency(line.unitPrice)} c/u`}
         </p>
         <p>
-          {line.warrantyDays
-            ? `Garantía de ${line.warrantyDays} días`
+          {line.warrantyDays !== undefined
+            ? line.warrantyDays > 0
+              ? `Garantía de ${line.warrantyDays} días`
+              : 'Sin garantía'
             : 'Plazo de garantía no informado'}
-          {expiration && ` · vence ${formatDate(expiration)}`}
+          {expiration && hasWarranty && ` · vence ${formatDate(expiration)}`}
         </p>
         <span className={`after-sales-badge ${
           remainingUnits === 0 || isCancelledSale(sale.status)
             ? 'is-locked'
+            : !hasWarranty
+              ? 'is-locked'
             : warrantyActive
               ? 'is-active'
               : 'is-expired'
@@ -156,6 +165,8 @@ function SaleLineCard({
             ? 'Venta anulada'
             : remainingUnits === 0
               ? 'Ya reclamada'
+              : !hasWarranty
+                ? 'Sin garantía'
               : !warrantyActive
               ? `Plazo vencido${remainingDays !== undefined && remainingDays <= 0 ? ` hace ${Math.abs(remainingDays)} días` : ''}`
                 : `Plazo vigente · ${remainingDays ?? 0} días`}
@@ -183,9 +194,14 @@ function SaleLineCard({
           ◈ Garantía
         </button>
       </div>
-      {!warrantyActive && remainingUnits > 0 && !isCancelledSale(sale.status) && (
+      {!warrantyActive && hasWarranty && remainingUnits > 0 && !isCancelledSale(sale.status) && (
         <p className="after-sales-expired-message" role="status">
           No se puede reclamar: el plazo de garantía de este producto ya venció.
+        </p>
+      )}
+      {!hasWarranty && remainingUnits > 0 && !isCancelledSale(sale.status) && (
+        <p className="after-sales-expired-message" role="status">
+          No se puede reclamar: este producto no tiene garantía.
         </p>
       )}
     </article>
@@ -222,7 +238,12 @@ function AfterSalesHistory({ records }: { records: AfterSalesRecord[] }) {
                 <td>{record.localName}</td>
                 <td>{record.returnedProductName}</td>
                 <td>{record.deliveredProductName || '—'}</td>
-                <td>{record.detail}</td>
+                <td>
+                  {(record.type === 'Garantía' || record.returnedCondition === 'defective') && (
+                    <strong>En garantía · </strong>
+                  )}
+                  {record.defectDescription || record.detail}
+                </td>
                 <td className={record.priceDifference < 0 ? 'is-negative' : ''}>
                   {record.priceDifference === 0
                     ? formatCurrency(0)
@@ -245,7 +266,15 @@ function AfterSalesHistory({ records }: { records: AfterSalesRecord[] }) {
             <dl>
               <div><dt>Devuelto</dt><dd>{record.returnedProductName}</dd></div>
               <div><dt>Entregado</dt><dd>{record.deliveredProductName || '—'}</dd></div>
-              <div><dt>Estado / defecto</dt><dd>{record.detail}</dd></div>
+              <div>
+                <dt>Estado / defecto</dt>
+                <dd>
+                  {(record.type === 'Garantía' || record.returnedCondition === 'defective') && (
+                    <strong>En garantía · </strong>
+                  )}
+                  {record.defectDescription || record.detail}
+                </dd>
+              </div>
               <div><dt>Diferencia</dt><dd>{formatCurrency(record.priceDifference)}</dd></div>
               <div><dt>Registró</dt><dd>{record.registeredBy}</dd></div>
             </dl>
@@ -456,20 +485,43 @@ export function SaleSearchScreen() {
           : {}),
         ...details,
       })
-      if (isAfterSalesDemoEnabled()) {
-        try {
+      setNotificationError('')
+      try {
+        await recordDemoAuditEntry({
+          userName: user.name,
+          userRole: user.role,
+          store: record.localName,
+          action: record.type,
+          detail: `${record.type} registrada en venta #${record.saleNumber}: ${record.returnedProductName}`,
+        })
+      } catch {
+        setNotificationError('La operación quedó registrada, pero no se pudo actualizar la bitácora.')
+      }
+      try {
+        if (isAfterSalesDemoEnabled()) {
           createDemoAfterSalesNotification({
             type: record.type,
             saleNumber: record.saleNumber,
             localId: record.localId,
             localName: record.localName,
           })
-          await reloadNotifications()
-        } catch (error) {
-          setNotificationError(error instanceof Error
-            ? `La operación quedó registrada, pero no se pudo notificar al dueño: ${error.message}`
-            : 'La operación quedó registrada, pero no se pudo notificar al dueño.')
+          if (record.type === 'Cambio' && record.returnedCondition === 'defective') {
+            createDemoAfterSalesNotification({
+              type: 'Garantía',
+              saleNumber: record.saleNumber,
+              localId: record.localId,
+              localName: record.localName,
+            })
+          }
         }
+        await reloadNotifications()
+      } catch (error) {
+        setNotificationError((current) => [
+          current,
+          error instanceof Error
+            ? `No se pudo confirmar la notificación en el panel: ${error.message}`
+            : 'No se pudo confirmar la notificación en el panel.',
+        ].filter(Boolean).join(' '))
       }
       showToast(
         operation.type === 'Cambio' ? 'Cambio registrado' : 'Garantía registrada',

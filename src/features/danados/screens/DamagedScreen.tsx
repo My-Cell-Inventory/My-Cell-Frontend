@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { EmptyState } from '../../../shared/layout/EmptyState'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { useLocalSelection } from '../../../shared/hooks/useLocalSelection'
+import { createDemoDamagedNotification } from '../../../shared/notifications/notificationsService'
+import { useNotifications } from '../../../shared/notifications/useNotifications'
 import { useToast } from '../../../shared/ui/toast/useToast'
 import { findDemoAccountByDocument } from '../../identity/demo/demoCredentials'
 import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
@@ -9,6 +11,7 @@ import { listSellers, LocalesServiceError } from '../../locales/api/localesServi
 import type { SellerRecord } from '../../locales/types'
 import { listProducts, ProductosServiceError } from '../../productos/api/productosService'
 import type { ProductRecord } from '../../productos/types'
+import { recordDemoAuditEntry } from '../../users/api/usersService'
 import {
   registerDamagedProduct,
 } from '../api/danadosService'
@@ -47,6 +50,14 @@ function formatDate(value: string) {
   }).format(date)
 }
 
+function formatCurrency(value: number) {
+  return new Intl.NumberFormat('es-CO', {
+    style: 'currency',
+    currency: 'COP',
+    maximumFractionDigits: 0,
+  }).format(value)
+}
+
 function getLocalStock(product: ProductRecord, localId: string) {
   return product.stockByLocal?.[localId] ?? 0
 }
@@ -65,6 +76,7 @@ export function DamagedScreen() {
     reloadLocals,
   } = useLocalSelection()
   const { showToast } = useToast()
+  const { reload: reloadNotifications } = useNotifications()
   const demoAccount = user && isDemoAuthEnabled
     ? findDemoAccountByDocument(user.documentNumber)
     : undefined
@@ -101,10 +113,10 @@ export function DamagedScreen() {
   const [observation, setObservation] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<DamagedField, string>>>({})
   const [submitError, setSubmitError] = useState('')
+  const [notificationError, setNotificationError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [activeTab, setActiveTab] = useState<'damaged' | 'physical'>(() => (
-    user?.role === 'ENCARGADO' ? 'physical' : 'damaged'
-  ))
+  const [activeTab, setActiveTab] = useState<'damaged' | 'physical'>('damaged')
+  const visibleTab = isOwner ? activeTab : 'damaged'
   const damagedList = useDamagedList(
     localId,
     appliedDamagedRange.from,
@@ -190,6 +202,7 @@ export function DamagedScreen() {
     setIsSubmitting(true)
     setFieldErrors({})
     setSubmitError('')
+    setNotificationError('')
     try {
       const product = products.find((candidate) => candidate.id === productId)
       const seller = sellers.find((candidate) => candidate.id === sellerId)
@@ -210,7 +223,38 @@ export function DamagedScreen() {
         quantity: parsedQuantity,
         date: damageDate,
         observation,
+        unitCost: product.averageCostByLocal?.[localId] ?? product.averageCost,
       })
+      setNotificationError('')
+      try {
+        await recordDemoAuditEntry({
+          userName: user.name,
+          userRole: user.role,
+          store: localName,
+          action: 'Dañado',
+          detail: `${parsedQuantity} × ${product.name}; vendedor responsable: ${seller.name}`,
+        })
+      } catch {
+        setNotificationError('El dañado quedó registrado, pero no se pudo actualizar la bitácora.')
+      }
+      try {
+        if (isDemoAuthEnabled) {
+          createDemoDamagedNotification({
+            productName: product.name,
+            sellerName: seller.name,
+            localId,
+            localName,
+          })
+        }
+        await reloadNotifications()
+      } catch (error) {
+        setNotificationError((current) => [
+          current,
+          error instanceof Error
+            ? `No se pudieron actualizar las notificaciones: ${error.message}`
+            : 'No se pudieron actualizar las notificaciones.',
+        ].filter(Boolean).join(' '))
+      }
       showToast('Dañado registrado.', 'success')
       setProductId('')
       setSellerId('')
@@ -266,38 +310,44 @@ export function DamagedScreen() {
   return (
     <section className="sales-activity-content damaged-screen">
       <header className="sales-activity-heading">
-        <h1>Dañados e inventario físico</h1>
-        <p>Los productos dañados descuentan unidades del stock del local seleccionado.</p>
+        <h1>{isOwner ? 'Dañados e inventario físico' : 'Productos dañados'}</h1>
+        <p>
+          {isOwner
+            ? 'Los productos dañados descuentan unidades del stock del local seleccionado.'
+            : 'Registra los productos dañados y el vendedor responsable de tu local.'}
+        </p>
       </header>
 
-      <div className="damaged-tabs" role="tablist" aria-label="Control de inventario">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'damaged'}
-          aria-controls="damaged-products-panel"
-          className={activeTab === 'damaged' ? 'is-active' : ''}
-          onClick={() => setActiveTab('damaged')}
-        >
-          Productos dañados
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'physical'}
-          aria-controls="physical-inventory-panel"
-          className={activeTab === 'physical' ? 'is-active' : ''}
-          onClick={() => setActiveTab('physical')}
-        >
-          Inventario físico
-        </button>
-      </div>
+      {isOwner && (
+        <div className="damaged-tabs" role="tablist" aria-label="Control de inventario">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={visibleTab === 'damaged'}
+            aria-controls="damaged-products-panel"
+            className={visibleTab === 'damaged' ? 'is-active' : ''}
+            onClick={() => setActiveTab('damaged')}
+          >
+            Productos dañados
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={visibleTab === 'physical'}
+            aria-controls="physical-inventory-panel"
+            className={visibleTab === 'physical' ? 'is-active' : ''}
+            onClick={() => setActiveTab('physical')}
+          >
+            Inventario físico
+          </button>
+        </div>
+      )}
 
       <div
         id="damaged-products-panel"
         role="tabpanel"
         className="damaged-tab-panel damaged-layout"
-        hidden={activeTab !== 'damaged'}
+        hidden={visibleTab !== 'damaged'}
       >
         <section className="sales-activity-panel damaged-form-panel">
           <header className="damaged-panel-heading">
@@ -452,7 +502,10 @@ export function DamagedScreen() {
         <section className="sales-activity-panel damaged-report-panel">
           <header className="damaged-panel-heading">
             <h2>Dañados del periodo</h2>
-            <p>{isOwner ? localName : `Tu local · ${localName}`} · sin costos</p>
+            <p>
+              {isOwner ? localName : `Tu local · ${localName}`}
+              {isOwner ? ' · pérdida valorizada al costo' : ' · sin costos'}
+            </p>
             <form
               className="damaged-history-filters"
               onSubmit={(event) => {
@@ -477,6 +530,7 @@ export function DamagedScreen() {
             </form>
             {damagedRangeError && <p className="form-error" role="alert">{damagedRangeError}</p>}
           </header>
+          {notificationError && <p className="damaged-error" role="status">{notificationError}</p>}
           {isLoading ? (
             <div className="damaged-skeleton" role="status" aria-label="Cargando informe de daños">
               <span /><span /><span /><span />
@@ -503,6 +557,7 @@ export function DamagedScreen() {
                       <th>Cant.</th>
                       <th>Responsable</th>
                       <th>Observación</th>
+                      {isOwner && <th>Pérdida al costo</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -513,6 +568,9 @@ export function DamagedScreen() {
                         <td>{record.quantity}</td>
                         <td>{record.sellerName}</td>
                         <td>{record.observation || '—'}</td>
+                        {isOwner && (
+                          <td>{record.lossValue === undefined ? '—' : formatCurrency(record.lossValue)}</td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -524,6 +582,11 @@ export function DamagedScreen() {
                     <header><strong>{record.productName}</strong><span>× {record.quantity}</span></header>
                     <p>{formatDate(record.date)} · {record.sellerName}</p>
                     <small>{record.observation || 'Sin observación'}</small>
+                    {isOwner && (
+                      <small>
+                        Pérdida al costo: {record.lossValue === undefined ? '—' : formatCurrency(record.lossValue)}
+                      </small>
+                    )}
                   </article>
                 ))}
               </div>
@@ -532,14 +595,16 @@ export function DamagedScreen() {
         </section>
       </div>
 
-      <div
-        id="physical-inventory-panel"
-        role="tabpanel"
-        className="damaged-tab-panel"
-        hidden={activeTab !== 'physical'}
-      >
-        {activeTab === 'physical' && <PhysicalCountScreen />}
-      </div>
+      {isOwner && (
+        <div
+          id="physical-inventory-panel"
+          role="tabpanel"
+          className="damaged-tab-panel"
+          hidden={visibleTab !== 'physical'}
+        >
+          {visibleTab === 'physical' && <PhysicalCountScreen />}
+        </div>
+      )}
     </section>
   )
 }

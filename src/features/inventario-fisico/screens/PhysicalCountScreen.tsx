@@ -3,6 +3,7 @@ import { EmptyState } from '../../../shared/layout/EmptyState'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { useLocalSelection } from '../../../shared/hooks/useLocalSelection'
 import { useToast } from '../../../shared/ui/toast/useToast'
+import { recordDemoAuditEntry } from '../../users/api/usersService'
 import { findDemoAccountByDocument } from '../../identity/demo/demoCredentials'
 import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
 import { LocalesServiceError } from '../../locales/api/localesService'
@@ -484,6 +485,17 @@ export function PhysicalCountScreen() {
         damagedUnits: completedRequest.damagedUnits,
         damagedCost: completedRequest.damagedCost,
         observation: completedRequest.observation.trim(),
+      }
+      try {
+        await recordDemoAuditEntry({
+          userName: user?.name ?? 'Dueño',
+          userRole: user?.role ?? 'DUEÑO_PRINCIPAL',
+          store: record.localName,
+          action: 'Inventario físico',
+          detail: `Cerró el conteo: ${record.shortageProducts} productos faltantes, ${record.surplusProducts} sobrantes; monto ${record.finalAmount}`,
+        })
+      } catch {
+        showToast('Inventario cerrado, pero no se pudo actualizar la bitácora.', 'error')
       }
       setRecords((current) => [record, ...current.filter((item) => item.id !== record.id)])
       setCompletedRecord(record)

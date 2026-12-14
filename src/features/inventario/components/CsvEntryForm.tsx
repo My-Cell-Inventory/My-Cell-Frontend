@@ -178,10 +178,7 @@ export function CsvEntryForm({
     try {
       const result = await upload(selectedFile, selectedLocal.id)
       setApiPreview(result)
-      if (result?.errors.length) {
-        setApiErrors(result.errors)
-        return
-      }
+      if (result?.errors.length) setApiErrors(result.errors)
       setIsPreviewing(true)
     } catch (error) {
       const serviceError = error instanceof InventarioServiceError
@@ -237,9 +234,16 @@ export function CsvEntryForm({
       lines: draft.lines,
     }
     try {
-      const created = apiPreview?.fileToken
-        ? await confirmCsvLoad(request, apiPreview.fileToken)
-        : await onRegister(request)
+      let created: ManualLoadRecord
+      if (apiPreview) {
+        if (!apiPreview.fileToken) {
+          setConfirmationError('La vista previa venció o no tiene token. Vuelve a validar el archivo.')
+          return
+        }
+        created = await confirmCsvLoad(request, apiPreview.fileToken)
+      } else {
+        created = await onRegister(request)
+      }
       setConfirmationError('')
       onRegistered(created)
     } catch (error) {
@@ -427,7 +431,13 @@ export function CsvEntryForm({
               className="button-primary"
               type="button"
               onClick={() => void submitEntry()}
-              disabled={isSubmitting || Boolean(duplicateLoad) || previewErrors.length > 0 || Boolean(confirmationError)}
+              disabled={
+                isSubmitting
+                || Boolean(duplicateLoad)
+                || previewErrors.length > 0
+                || Boolean(confirmationError)
+                || Boolean(apiPreview && !apiPreview.fileToken)
+              }
             >
               {isSubmitting
                 ? <><span className="spinner" aria-hidden="true" /> Registrando…</>
@@ -581,7 +591,7 @@ export function CsvEntryForm({
                     <div><strong>Documento sin número</strong><small>Coincide proveedor, fecha y total · advertencia</small></div>
                   </li>
                 </ul>
-                <p className="inventory-csv-category-note">La categoría es opcional para productos existentes y necesaria para productos nuevos.</p>
+                <p className="inventory-csv-category-note">La categoría es opcional. Si no se incluye, los productos nuevos quedarán pendientes de categorizar.</p>
                 <DownloadTemplateButton />
               </aside>
             </div>

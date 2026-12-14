@@ -22,6 +22,7 @@ interface ManualEntryFormProps {
   products: ProductRecord[]
   categories: ProductCategory[]
   locals: LocalRecord[]
+  loads: ManualLoadRecord[]
   selectedLocalId: string
   isSubmitting: boolean
   onRegister: (request: ManualEntryRequest) => Promise<ManualLoadRecord>
@@ -52,6 +53,7 @@ export function ManualEntryForm({
   products,
   categories,
   locals,
+  loads,
   selectedLocalId,
   isSubmitting,
   onRegister,
@@ -134,7 +136,6 @@ export function ManualEntryForm({
   const buildRequest = () => {
     const fieldErrors: ManualEntryErrors['fields'] = {}
     if (!supplierName.trim()) fieldErrors.supplierId = 'Escribe o selecciona un proveedor.'
-    if (!documentNumber.trim()) fieldErrors.documentNumber = 'Escribe el número del documento.'
     if (!documentDate || !Number.isFinite(Date.parse(`${documentDate}T00:00:00`))) {
       fieldErrors.documentDate = 'Selecciona una fecha válida.'
     }
@@ -257,6 +258,14 @@ export function ManualEntryForm({
     (total, line) => total + line.quantity * line.unitCost,
     0,
   ) ?? 0
+  const possibleDuplicateWithoutNumber = previewRequest && !previewRequest.documentNumber
+    ? loads.find((load) => (
+      load.status !== 'cancelled'
+      && normalizeSupplierName(load.supplierName) === normalizeSupplierName(previewRequest.supplierName)
+      && load.documentDate === previewRequest.documentDate
+      && Math.abs(load.totalCost - totalCost) < 0.01
+    ))
+    : undefined
 
   return (
     <div className="manual-entry-content">
@@ -270,10 +279,17 @@ export function ManualEntryForm({
           </header>
           <dl className="manual-entry-preview-details">
             <div><dt>Proveedor</dt><dd>{previewRequest.supplierName}</dd></div>
-            <div><dt>Documento</dt><dd>{previewRequest.documentNumber}</dd></div>
+            <div><dt>Documento</dt><dd>{previewRequest.documentNumber || 'Sin número'}</dd></div>
             <div><dt>Fecha</dt><dd>{previewRequest.documentDate}</dd></div>
             <div><dt>Local destino</dt><dd>{previewRequest.localName}</dd></div>
           </dl>
+          {!previewRequest.documentNumber && (
+            <p className="inventory-csv-warning" role="status">
+              {possibleDuplicateWithoutNumber
+                ? 'Advertencia: coincide el proveedor, la fecha y el total con una carga registrada. Verifica antes de continuar.'
+                : 'No hay número de documento. Se verificará una posible coincidencia por proveedor, fecha y total.'}
+            </p>
+          )}
           <div className="inventory-table-wrap">
             <table className="inventory-table">
               <thead>
@@ -324,7 +340,7 @@ export function ManualEntryForm({
             <header className="inventory-panel-heading">
               <div>
                 <h2>Datos del documento del proveedor</h2>
-                <p>La carga se identifica por proveedor y número del documento.</p>
+                <p>La carga se identifica por proveedor y número del documento; si no tiene, se revisa una posible coincidencia.</p>
               </div>
               <div className="inventory-entry-mode" role="tablist" aria-label="Método de registro de carga">
                 <button className="is-active" type="button" role="tab" aria-selected="true">Manual</button>
@@ -355,12 +371,12 @@ export function ManualEntryForm({
                   : <small id="entry-supplier-help">Selecciona uno registrado o escribe el nombre para crearlo al registrar la carga.</small>}
               </label>
               <label className="manual-entry-field">
-                <span>Número de documento</span>
+                <span>Número de documento (opcional)</span>
                 <input
                   value={documentNumber}
                   onChange={(event) => changeField('documentNumber', event.target.value)}
                   aria-invalid={Boolean(errors.fields.documentNumber)}
-                  placeholder="Ej. REM-2318"
+                  placeholder="Ej. REM-2318 · déjalo vacío si no tiene"
                   maxLength={80}
                   disabled={isSubmitting}
                 />
@@ -399,7 +415,7 @@ export function ManualEntryForm({
             <header className="inventory-panel-heading">
               <div>
                 <h2>Productos del documento</h2>
-                <p>Escribe el nombre del producto y asígnale una categoría; los productos nuevos quedarán pendientes de completar.</p>
+                <p>Escribe el nombre del producto. La categoría es opcional; los productos nuevos quedan pendientes de completar.</p>
               </div>
               <button
                 className="button-secondary manual-entry-add-line"
@@ -446,14 +462,14 @@ export function ManualEntryForm({
                           : <small>{selectedProduct ? 'Producto existente; se agregará stock.' : 'Si no existe, se creará como pendiente de completar.'}</small>}
                       </label>
                       <label className="manual-entry-field">
-                        <span>Categoría</span>
+                        <span>Categoría (opcional)</span>
                         <select
                           value={selectedProduct?.categoryId ?? line.categoryId}
                           onChange={(event) => changeLine(line.key, 'categoryId', event.target.value)}
                           aria-invalid={Boolean(lineErrors.categoryId)}
                           disabled={isSubmitting || Boolean(selectedProduct)}
                         >
-                          <option value="">Selecciona una categoría</option>
+                          <option value="">Sin categoría por ahora</option>
                           {selectedProduct && !categories.some((category) => category.id === selectedProduct.categoryId) && (
                             <option value={selectedProduct.categoryId}>{selectedProduct.categoryName || 'Sin categoría'}</option>
                           )}
@@ -519,14 +535,11 @@ export function ManualEntryForm({
           </section>
 
           {formError && <p className="form-error" role="alert">{formError}</p>}
-          {categories.every((category) => category.status !== 'active') && (
-            <p className="form-error" role="status">Crea una categoría activa antes de registrar productos nuevos.</p>
-          )}
           <footer className="manual-entry-actions">
             <button className="button-secondary" type="button" onClick={onCancel} disabled={isSubmitting}>
               Cancelar
             </button>
-            <button className="button-primary" type="submit" disabled={isSubmitting || !categories.some((category) => category.status === 'active') || locals.length === 0}>
+            <button className="button-primary" type="submit" disabled={isSubmitting || locals.length === 0}>
               Validar y ver vista previa
             </button>
           </footer>

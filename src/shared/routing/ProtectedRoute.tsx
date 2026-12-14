@@ -17,7 +17,8 @@ export function ProtectedRoute({ allowedRoles, requireModule = false }: Protecte
   const module = requireModule ? getNavigationModuleByPath(location.pathname) : undefined
   const deniedByRole = Boolean(user && !allowedRoles.includes(user.role))
   const deniedByModule = requireModule && (
-    !module || !user?.enabledModules.includes(module.key)
+    !module
+    || (user?.role !== 'DUEÑO_PRINCIPAL' && !user?.enabledModules.includes(module.key))
   )
   const denied = deniedByRole || deniedByModule
   const deniedAttempt = user && denied

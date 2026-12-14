@@ -28,6 +28,7 @@ const demoSuppliers: SupplierRecord[] = [
 const suppliersStorageKey = 'mycell_demo_suppliers'
 const loadsStorageKey = 'mycell_demo_inventory_loads'
 const initialInventoryStorageKey = 'mycell_demo_initial_inventory'
+const initialInventoryRecordsStorageKey = 'mycell_demo_initial_inventory_records'
 const demoLoadTemplate = [
   'proveedor,numero_documento,fecha_documento,descripcion,cantidad,costo_unitario,categoria',
   'ProvX,REM-001,2026-11-26,Funda iPhone 14 negra,50,4500,Fundas',
@@ -81,6 +82,7 @@ interface ApiLoad {
   estado?: string
   motivo_anulacion?: string
   motivo?: string
+  fecha_anulacion?: string
 }
 
 export class InventarioServiceError extends Error {
@@ -185,17 +187,51 @@ export async function listProductKardex(productId: string): Promise<KardexMoveme
 
   if (isDemoAuthEnabled) {
     await waitForDemo()
-    const loads = await listManualLoads()
-    return loads
-      .filter((load) => load.status !== 'cancelled')
-      .flatMap((load) => load.lines
-        .filter((line) => line.productId === productId)
-        .map((line) => ({
+    const [loads, products] = await Promise.all([
+      listManualLoads(),
+      listProducts('all'),
+    ])
+    const loadMovements = loads.flatMap((load) => load.lines
+      .filter((line) => line.productId === productId)
+      .flatMap((line): KardexMovement[] => {
+        const origin = `Carga ${load.documentNumber || 'sin documento'} · ${load.supplierName}`
+        const entry: KardexMovement = {
           type: 'Entrada',
           quantity: line.quantity,
           recordedAt: load.createdAt,
-          origin: `Carga ${load.documentNumber || 'sin documento'} · ${load.supplierName}`,
-        })))
+          origin,
+        }
+        if (load.status !== 'cancelled') return [entry]
+        return [
+          entry,
+          {
+            type: 'Anulación de entrada',
+            quantity: -line.quantity,
+            recordedAt: load.cancelledAt ?? load.createdAt,
+            origin: `${origin}${load.cancellationReason ? ` · ${load.cancellationReason}` : ''}`,
+          },
+        ]
+      }))
+    const initialMovements = readDemoInitialInventories().flatMap((record) => (
+      record.lines
+        .filter((line) => line.productId === productId)
+        .map((line) => ({
+          type: 'Inventario inicial',
+          quantity: line.quantity,
+          recordedAt: record.createdAt,
+          origin: `Inventario inicial · ${record.localName}`,
+        }))
+    ))
+    const stockMovements = products
+      .find((product) => product.id === productId)
+      ?.demoStockMovements
+      ?.map((movement): KardexMovement => ({
+        type: movement.type,
+        quantity: movement.quantity,
+        recordedAt: movement.recordedAt,
+        origin: movement.origin,
+      })) ?? []
+    return [...loadMovements, ...initialMovements, ...stockMovements]
       .sort((left, right) => right.recordedAt.localeCompare(left.recordedAt))
   }
 
@@ -302,6 +338,31 @@ function readDemoLoads(): ManualLoadRecord[] {
       && Array.isArray(item.lines)
       && typeof item.totalCost === 'number'
       && typeof item.createdAt === 'string'
+    ))
+  } catch {
+    return []
+  }
+}
+
+function readDemoInitialInventories(): InitialInventoryRecord[] {
+  try {
+    const stored = localStorage.getItem(initialInventoryRecordsStorageKey)
+    if (!stored) return []
+    const value: unknown = JSON.parse(stored)
+    if (!Array.isArray(value)) return []
+    return value.filter((item): item is InitialInventoryRecord => (
+      isRecord(item)
+      && typeof item.id === 'string'
+      && typeof item.localId === 'string'
+      && typeof item.localName === 'string'
+      && typeof item.createdAt === 'string'
+      && Array.isArray(item.lines)
+      && item.lines.every((line) => (
+        isRecord(line)
+        && typeof line.productId === 'string'
+        && typeof line.quantity === 'number'
+        && Number.isFinite(line.quantity)
+      ))
     ))
   } catch {
     return []
@@ -420,6 +481,7 @@ function mapLoad(value: unknown): ManualLoadRecord {
       : typeof load.motivo === 'string'
         ? load.motivo
         : undefined,
+    cancelledAt: typeof load.fecha_anulacion === 'string' ? load.fecha_anulacion : undefined,
   }
 }
 
@@ -511,17 +573,21 @@ function mapCsvUploadPreview(value: unknown): CsvUploadPreview {
   if (!Number.isFinite(total) || value.total === null || value.total === '') {
     throw new InventarioServiceError('La respuesta de validación CSV tiene un formato inválido.', 500)
   }
+  const fileToken = typeof value.file_token === 'string'
+    ? value.file_token.trim()
+    : typeof value.token === 'string'
+      ? value.token.trim()
+      : ''
+  if (!fileToken) {
+    throw new InventarioServiceError('La vista previa no generó un token para confirmar la carga. Vuelve a validar el archivo.', 500)
+  }
 
   return {
     newProductCount: value.productos_nuevos.length,
     existingProductCount: value.productos_existentes.length,
     errors: value.errores.map(mapCsvPreviewError),
     total,
-    fileToken: typeof value.file_token === 'string'
-      ? value.file_token
-      : typeof value.token === 'string'
-        ? value.token
-        : undefined,
+    fileToken,
   }
 }
 
@@ -643,6 +709,7 @@ export async function cancelManualLoad(
       ...storedLoad,
       status: 'cancelled',
       cancellationReason: normalizedReason,
+      cancelledAt: new Date().toISOString(),
     }
     localStorage.setItem(loadsStorageKey, JSON.stringify(
       loads.map((item) => item.id === load.id ? cancelledLoad : item),
@@ -660,6 +727,7 @@ export async function cancelManualLoad(
       ...load,
       status: 'cancelled',
       cancellationReason: normalizedReason,
+      cancelledAt: new Date().toISOString(),
     }
   } catch (error) {
     const status = axios.isAxiosError(error) ? error.response?.status ?? 500 : 500
@@ -800,7 +868,10 @@ export async function createSupplier(name: string): Promise<SupplierRecord> {
   }
 }
 
-async function resolveSupplier(request: ManualEntryRequest): Promise<ManualEntryRequest> {
+async function resolveSupplier(
+  request: ManualEntryRequest,
+  createMissing = true,
+): Promise<ManualEntryRequest> {
   if (request.supplierId) return request
   const normalizedName = normalizeSupplierName(request.supplierName)
   if (!normalizedName) {
@@ -814,8 +885,12 @@ async function resolveSupplier(request: ManualEntryRequest): Promise<ManualEntry
   const existing = (await listSuppliers()).find((supplier) => (
     normalizeSupplierName(supplier.name) === normalizedName
   ))
-  const supplier = existing ?? await createSupplier(request.supplierName)
-  return { ...request, supplierId: supplier.id, supplierName: supplier.name }
+  const supplier = existing ?? (createMissing ? await createSupplier(request.supplierName) : undefined)
+  return {
+    ...request,
+    supplierId: supplier?.id ?? '',
+    supplierName: supplier?.name ?? request.supplierName.trim().replace(/\s+/g, ' '),
+  }
 }
 
 function mapApiField(field: string): ManualEntryField | ManualEntryLineField | undefined {
@@ -968,7 +1043,7 @@ async function resolveNewProducts(request: ManualEntryRequest): Promise<ManualEn
           salePrice: null,
           minimumStock: 2,
           warrantyDays: 30,
-        }, { skipGlobalErrorToast: true })
+        }, { skipGlobalErrorToast: true, allowUncategorizedPending: true })
       } catch (error) {
         if (error instanceof ProductosServiceError && error.status === 409) {
           try {
@@ -1095,12 +1170,19 @@ export async function registerInitialInventory(
   }
 
   const totalCost = request.lines.reduce((total, line) => total + line.quantity * line.unitCost, 0)
-  return {
+  const record: InitialInventoryRecord = {
     ...request,
     id: `initial-${Date.now()}`,
     totalCost,
     createdAt: new Date().toISOString(),
   }
+  if (isDemoAuthEnabled) {
+    localStorage.setItem(initialInventoryRecordsStorageKey, JSON.stringify([
+      ...readDemoInitialInventories(),
+      record,
+    ]))
+  }
+  return record
 }
 
 export async function registerManualEntry(
@@ -1111,6 +1193,8 @@ export async function registerManualEntry(
     const resolvedSupplierRequest = await resolveSupplier(request)
     const loads = readDemoLoads()
     if (resolvedSupplierRequest.documentNumber.trim() && loads.some((load) => (
+      load.status !== 'cancelled'
+      &&
       load.supplierId === resolvedSupplierRequest.supplierId
       && normalizeProductName(load.documentNumber) === normalizeProductName(resolvedSupplierRequest.documentNumber)
     ))) {
@@ -1128,13 +1212,14 @@ export async function registerManualEntry(
       id: `demo-load-${Date.now()}`,
       totalCost,
       createdAt: new Date().toISOString(),
+      status: 'active',
     }
     applyDemoStockEntry(resolvedRequest.localId, resolvedRequest.lines)
     localStorage.setItem(loadsStorageKey, JSON.stringify([created, ...loads]))
     return created
   }
 
-  const resolvedSupplierRequest = await resolveSupplier(request)
+  const resolvedSupplierRequest = await resolveSupplier(request, false)
   const existingLoads = await listManualLoads()
   const duplicate = resolvedSupplierRequest.documentNumber.trim() && existingLoads.find((load) => (
     load.status !== 'cancelled'
@@ -1149,44 +1234,38 @@ export async function registerManualEntry(
     )
   }
 
-  const resolvedRequest = await resolveNewProducts(resolvedSupplierRequest)
-  const newProductNames = resolvedSupplierRequest.lines
-    .filter((line) => !line.productId)
-    .map((line) => line.productName)
   try {
     const { data } = await http.post<ApiLoadResponse>(
       '/cargas',
       {
-        id_proveedor: resolvedRequest.supplierId,
-        numero_documento: resolvedRequest.documentNumber,
-        fecha_documento: resolvedRequest.documentDate,
-        id_local: resolvedRequest.localId,
-        lineas: resolvedRequest.lines.map((line) => ({
-          id_producto: line.productId,
+        ...(resolvedSupplierRequest.supplierId
+          ? { id_proveedor: resolvedSupplierRequest.supplierId }
+          : { nombre_proveedor: resolvedSupplierRequest.supplierName }),
+        numero_documento: resolvedSupplierRequest.documentNumber,
+        fecha_documento: resolvedSupplierRequest.documentDate,
+        id_local: resolvedSupplierRequest.localId,
+        lineas: resolvedSupplierRequest.lines.map((line) => ({
+          ...(line.productId
+            ? { id_producto: line.productId }
+            : {
+              nombre_producto: line.productName,
+              id_categoria: line.categoryId || null,
+            }),
           cantidad: line.quantity,
           costo_unitario: line.unitCost,
         })),
       },
       { mycellSkipGlobalErrorToast: true },
     )
-    const totalCost = resolvedRequest.lines.reduce((total, line) => total + line.quantity * line.unitCost, 0)
+    const totalCost = resolvedSupplierRequest.lines.reduce((total, line) => total + line.quantity * line.unitCost, 0)
     return {
-      ...resolvedRequest,
+      ...resolvedSupplierRequest,
       id: data?.id_carga === undefined ? `load-${Date.now()}` : String(data.id_carga),
       totalCost,
       createdAt: new Date().toISOString(),
       status: 'active',
     }
   } catch (error) {
-    const apiError = getApiError(error)
-    if (newProductNames.length > 0) {
-      throw new InventarioServiceError(
-        `${apiError.message} Si se creó algún producto nuevo, quedó pendiente en el catálogo. Puedes reintentar para agregarle el stock.`,
-        apiError.status,
-        apiError.fieldErrors,
-        apiError.lineErrors,
-      )
-    }
-    throw apiError
+    throw getApiError(error)
   }
 }

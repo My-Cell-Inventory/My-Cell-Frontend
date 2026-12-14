@@ -18,6 +18,21 @@ function formatColombiaDateTime(value: string) {
   }).format(date)
 }
 
+function dateInColombia(value: string) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Bogota',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date)
+  const part = (type: Intl.DateTimeFormatPartTypes) => (
+    parts.find((valuePart) => valuePart.type === type)?.value ?? ''
+  )
+  return `${part('year')}-${part('month')}-${part('day')}`
+}
+
 export function AuditLogScreen() {
   const { user } = useAuth()
   const { unreadCount } = useNotifications()
@@ -26,6 +41,9 @@ export function AuditLogScreen() {
   const [selectedUser, setSelectedUser] = useState('all')
   const [selectedAction, setSelectedAction] = useState('all')
   const [selectedStore, setSelectedStore] = useState('all')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
+  const [dateError, setDateError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
 
@@ -75,6 +93,8 @@ export function AuditLogScreen() {
     (selectedUser === 'all' || entry.userName === selectedUser)
     && (selectedAction === 'all' || entry.action === selectedAction)
     && (selectedStore === 'all' || entry.store === selectedStore)
+    && (!dateFrom || dateInColombia(entry.timestamp) >= dateFrom)
+    && (!dateTo || dateInColombia(entry.timestamp) <= dateTo)
   )).sort((left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp))
 
   if (!user || !canViewAudit(user)) {
@@ -115,7 +135,9 @@ export function AuditLogScreen() {
         </button>
       </div>
 
-      {activeTab === 'notifications' ? <NotificationPanel /> : (
+      {activeTab === 'notifications'
+        ? <NotificationPanel />
+        : (
       <>
       {loadError && (
         <div className="users-load-error" role="alert">
@@ -158,7 +180,38 @@ export function AuditLogScreen() {
               {stores.map((store) => <option key={store} value={store}>{store}</option>)}
             </select>
           </label>
+          <label>
+            <span className="sr-only">Filtrar desde la fecha</span>
+            <input
+              aria-label="Filtrar bitácora desde"
+              type="date"
+              value={dateFrom}
+              max={dateTo || undefined}
+              onChange={(event) => {
+                setDateFrom(event.target.value)
+                setDateError(dateTo && event.target.value > dateTo
+                  ? 'La fecha inicial no puede ser posterior a la fecha final.'
+                  : '')
+              }}
+            />
+          </label>
+          <label>
+            <span className="sr-only">Filtrar hasta la fecha</span>
+            <input
+              aria-label="Filtrar bitácora hasta"
+              type="date"
+              value={dateTo}
+              min={dateFrom || undefined}
+              onChange={(event) => {
+                setDateTo(event.target.value)
+                setDateError(dateFrom && event.target.value < dateFrom
+                  ? 'La fecha final no puede ser anterior a la fecha inicial.'
+                  : '')
+              }}
+            />
+          </label>
         </div>
+        {dateError && <p className="form-error" role="alert">{dateError}</p>}
 
         {isLoading
           ? <div className="users-loading" role="status">Cargando bitácora…</div>
@@ -201,7 +254,7 @@ export function AuditLogScreen() {
             : <EmptyState message="No hay movimientos que coincidan con los filtros." />}
       </div>
       </>
-      )}
+          )}
     </section>
   )
 }

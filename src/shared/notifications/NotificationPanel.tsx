@@ -16,6 +16,7 @@ function formatNotificationDate(value: string) {
 function notificationIcon(type: string) {
   switch (type.toLocaleLowerCase()) {
     case 'caja': return '⚖'
+    case 'venta_bajo_costo': return '!'
     case 'stock': return '▣'
     case 'danado':
     case 'dañado': return '▲'

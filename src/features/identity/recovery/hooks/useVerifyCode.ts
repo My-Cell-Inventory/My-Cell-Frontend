@@ -68,6 +68,9 @@ export function useVerifyCode({
       } else if (status === 410) {
         setError('El código venció, solicita uno nuevo.')
         setIsExpired(true)
+      } else if (status === 429) {
+        setError('Alcanzaste el límite de intentos. Solicita un código nuevo.')
+        setIsExpired(true)
       } else if (status === undefined && !axios.isAxiosError(caughtError)) {
         showToast('No se pudo validar el código. Intenta de nuevo.')
       }

@@ -6,6 +6,10 @@ import type { LocalRecord, SellerRecord } from '../../locales/types'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { EmptyState } from '../../../shared/layout/EmptyState'
 import { useToast } from '../../../shared/ui/toast/useToast'
+import { createDemoSystemNotification } from '../../../shared/notifications/notificationsService'
+import { useNotifications } from '../../../shared/notifications/useNotifications'
+import { recordDemoAuditEntry } from '../../users/api/usersService'
+import { listProducts } from '../../productos/api/productosService'
 import { listPaymentMethods, VentasServiceError } from '../api/ventasService'
 import { useNewSale } from '../hooks/useNewSale'
 import { useSaleCatalog } from '../hooks/useSaleCatalog'
@@ -61,6 +65,7 @@ function SalesProductSkeleton() {
 export function NewSaleScreen() {
   const { user } = useAuth()
   const { showToast } = useToast()
+  const { reload: reloadNotifications } = useNotifications()
   const isOwner = user?.role !== 'ENCARGADO'
   const demoAccount = user && isDemoAuthEnabled
     ? findDemoAccountByDocument(user.documentNumber)
@@ -301,6 +306,48 @@ export function NewSaleScreen() {
       })),
     })
     if (!result || !selectedPaymentMethod) return
+    try {
+      await recordDemoAuditEntry({
+        userName: user.name,
+        userRole: user.role,
+        store: isOwner ? selectedLocal?.name ?? '' : assignedLocalName,
+        action: 'Venta',
+        detail: `Registró la venta #${result.saleNumber} por $${result.total.toLocaleString('es-CO')}`,
+      })
+    } catch {
+      showToast('Venta registrada, pero no se pudo actualizar la bitácora.', 'error')
+    }
+    try {
+      if (isDemoAuthEnabled) {
+        const currentProducts = await listProducts(localId)
+        const localName = isOwner ? selectedLocal?.name ?? '' : assignedLocalName
+        for (const line of cart) {
+          const currentProduct = currentProducts.find((product) => product.id === line.product.id)
+          if (!currentProduct) continue
+          const unitCost = currentProduct.averageCostByLocal?.[localId] ?? currentProduct.averageCost
+          if (line.product.salePrice < unitCost) {
+            createDemoSystemNotification({
+              type: 'venta_bajo_costo',
+              message: `Venta #${result.saleNumber} registrada por debajo del costo: ${line.product.name} (${localName})`,
+              store: localName,
+              storeId: localId,
+            })
+          }
+          const stockAfter = currentProduct.stockByLocal?.[localId] ?? 0
+          if (stockAfter < currentProduct.minimumStock) {
+            createDemoSystemNotification({
+              type: 'stock',
+              message: `Stock bajo: ${line.product.name} (${localName})`,
+              store: localName,
+              storeId: localId,
+            })
+          }
+        }
+      }
+      await reloadNotifications()
+    } catch {
+      showToast('Venta registrada, pero no se pudo actualizar las notificaciones.', 'error')
+    }
 
     const receiptData: SaleReceipt = {
       saleNumber: result.saleNumber,

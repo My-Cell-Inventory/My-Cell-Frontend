@@ -32,10 +32,12 @@ interface DemoRecoveryCode {
   code: string
   expiresAt: number
   verified: boolean
+  failedAttempts: number
 }
 
 const demoRecoveryCodes = new Map<string, DemoRecoveryCode>()
 const codeValidityMs = 10 * 60 * 1000
+const maxCodeAttempts = 5
 
 function findDemoRecoveryCode(email: string) {
   const key = email.trim().toLowerCase()
@@ -65,13 +67,13 @@ async function requestDemoCode(email: string): Promise<PasswordRecoveryRequest> 
       code,
       expiresAt,
       verified: false,
+      failedAttempts: 0,
     })
   }
 
   return {
     message: passwordRecoveryMessage,
-    demoCode: code,
-    demoCodeExpiresAt: expiresAt,
+    ...(account ? { demoCode: code, demoCodeExpiresAt: expiresAt } : {}),
   }
 }
 
@@ -85,7 +87,23 @@ async function verifyDemoCode(
   if (result.status === 'expired') {
     throw new PasswordRecoveryApiError('El código venció, solicita uno nuevo.', 410)
   }
-  if (result.status !== 'active' || result.recovery.code !== code) {
+  if (result.status === 'active' && result.recovery.failedAttempts >= maxCodeAttempts) {
+    throw new PasswordRecoveryApiError(
+      'Alcanzaste el límite de intentos. Solicita un código nuevo.',
+      429,
+    )
+  }
+  if (result.status !== 'active') {
+    throw new PasswordRecoveryApiError('Código incorrecto.', 400)
+  }
+  if (result.recovery.code !== code) {
+    result.recovery.failedAttempts += 1
+    if (result.recovery.failedAttempts >= maxCodeAttempts) {
+      throw new PasswordRecoveryApiError(
+        'Alcanzaste el límite de intentos. Solicita un código nuevo.',
+        429,
+      )
+    }
     throw new PasswordRecoveryApiError('Código incorrecto.', 400)
   }
 

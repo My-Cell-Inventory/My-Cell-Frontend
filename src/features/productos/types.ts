@@ -1,5 +1,20 @@
 export type ProductStatus = 'active' | 'inactive'
 
+export interface DemoStockMovement {
+  id: string
+  localId: string
+  type: string
+  quantity: number
+  recordedAt: string
+  origin: string
+}
+
+export interface DemoStockMovementMetadata {
+  type: string
+  origin: string
+  recordedAt?: string
+}
+
 export interface ProductCategory {
   id: string
   name: string
@@ -13,12 +28,14 @@ export interface ProductRecord {
   categoryId: string
   categoryName: string
   averageCost: number
+  averageCostByLocal?: Record<string, number>
   margin: number | null
   salePrice: number | null
   minimumStock: number
   warrantyDays: number
   stockTotal: number
   stockByLocal?: Record<string, number>
+  demoStockMovements?: DemoStockMovement[]
   status: ProductStatus
   hasMovements: boolean
 }

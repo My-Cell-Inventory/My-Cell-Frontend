@@ -28,6 +28,7 @@ export interface ManualLoadRecord extends ManualEntryRequest {
   createdAt: string
   status?: 'active' | 'cancelled'
   cancellationReason?: string
+  cancelledAt?: string
 }
 
 export interface InitialInventoryLine {

@@ -16,6 +16,8 @@ export interface DamagedRecord {
   quantity: number
   date: string
   observation: string
+  unitCost?: number
+  lossValue?: number
 }
 
 export interface DamagedRequest {
@@ -25,6 +27,7 @@ export interface DamagedRequest {
   quantity: number
   date: string
   observation: string
+  unitCost?: number
   localName: string
   productName: string
   sellerName: string

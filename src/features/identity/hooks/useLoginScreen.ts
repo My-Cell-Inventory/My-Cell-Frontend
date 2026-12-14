@@ -117,6 +117,8 @@ export function useLoginScreen() {
         setPassword('')
         setError('Credenciales inválidas. Verifica tus datos e intenta de nuevo.')
         window.requestAnimationFrame(() => passwordInputRef.current?.focus())
+      } else if (status === 403 && caughtError instanceof IdentityApiError) {
+        setError(caughtError.message)
       } else if (status !== 403 && (!status || status < 500)) {
         setToast('No fue posible conectar. Intenta de nuevo.')
       }

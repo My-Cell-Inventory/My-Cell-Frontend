@@ -34,6 +34,7 @@ const exchangeRequest: AfterSalesOperationRequest = {
   newProductId: 'product-delivered',
   newProductName: 'Funda Samsung A54 transparente',
   returnedCondition: 'defective',
+  defectDescription: 'No carga correctamente',
 }
 
 function apiError(status: number, data: unknown) {
@@ -58,7 +59,9 @@ describe('post-sale API exchange registration', () => {
       localId: 'local-1',
       returnedProductName: 'Funda iPhone 14 negra',
       deliveredProductName: 'Funda Samsung A54 transparente',
-      detail: 'Con defecto de fábrica · se registra como garantía',
+      returnedCondition: 'defective',
+      defectDescription: 'No carga correctamente',
+      detail: 'Con defecto de fábrica · se registra como garantía: No carga correctamente',
       priceDifference: 5000,
     })
     expect(http.post).toHaveBeenCalledWith('/postventas', {
@@ -67,6 +70,7 @@ describe('post-sale API exchange registration', () => {
       id_producto_devuelto: 'product-returned',
       id_producto_entregado: 'product-delivered',
       estado_devuelto: 'defectuoso',
+      descripcion_defecto: 'No carga correctamente',
     }, { mycellSkipGlobalErrorToast: true })
   })
 
@@ -169,7 +173,9 @@ describe('post-sale API exchange registration', () => {
         numero_venta: '1048',
         nombre_producto_devuelto: 'Funda iPhone 14 negra',
         nombre_producto_entregado: 'Funda Samsung A54 transparente',
-        descripcion: 'Buen estado',
+        estado_devuelto: 'defectuoso',
+        descripcion_defecto: 'No carga correctamente',
+        descripcion: 'Con defecto de fábrica · se registra como garantía',
         diferencia: -2100,
         registrado_en: '2026-12-12T14:00:00-05:00',
         nombre_local: 'Local Centro',
@@ -185,6 +191,8 @@ describe('post-sale API exchange registration', () => {
       type: 'Cambio',
       saleNumber: '1048',
       localId: 'local-1',
+      returnedCondition: 'defective',
+      defectDescription: 'No carga correctamente',
       priceDifference: -2100,
     }])
     expect(http.get).toHaveBeenCalledWith('/postventas', {

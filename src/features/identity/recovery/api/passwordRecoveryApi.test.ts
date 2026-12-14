@@ -42,7 +42,7 @@ describe('password recovery demo', () => {
     const unknownEmailResult = await unknownEmailRequest
 
     expect(unknownEmailResult.message).toBe(knownEmailResult.message)
-    expect(unknownEmailResult.demoCode).toMatch(/^\d{6}$/)
+    expect(unknownEmailResult.demoCode).toBeUndefined()
     expect(getDemoRecoveryCode('nobody@example.com')).toBeUndefined()
   })
 
@@ -87,6 +87,51 @@ describe('password recovery demo', () => {
     )).rejects.toMatchObject<Partial<PasswordRecoveryApiError>>({ status: 400 })
     await vi.advanceTimersByTimeAsync(350)
     await verification
+  })
+
+  it('locks a demo code after five failed attempts and allows a newly requested code', async () => {
+    vi.useFakeTimers()
+
+    const request = passwordRecoveryApi.requestCode('laura.gomez@mycell.co')
+    await vi.advanceTimersByTimeAsync(350)
+    const { demoCode } = await request
+    if (!demoCode) throw new Error('Demo recovery code was not created')
+    const wrongDigit = demoCode[0] === '0' ? '1' : '0'
+    const incorrectCode = `${wrongDigit}${demoCode.slice(1)}`
+
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const verification = expect(passwordRecoveryApi.verifyCode(
+        'laura.gomez@mycell.co',
+        incorrectCode,
+      )).rejects.toMatchObject<Partial<PasswordRecoveryApiError>>({ status: 400 })
+      await vi.advanceTimersByTimeAsync(350)
+      await verification
+    }
+
+    const lastAttempt = expect(passwordRecoveryApi.verifyCode(
+      'laura.gomez@mycell.co',
+      incorrectCode,
+    )).rejects.toMatchObject<Partial<PasswordRecoveryApiError>>({ status: 429 })
+    await vi.advanceTimersByTimeAsync(350)
+    await lastAttempt
+
+    const blockedVerification = expect(passwordRecoveryApi.verifyCode(
+      'laura.gomez@mycell.co',
+      demoCode,
+    )).rejects.toMatchObject<Partial<PasswordRecoveryApiError>>({ status: 429 })
+    await vi.advanceTimersByTimeAsync(350)
+    await blockedVerification
+
+    const resend = passwordRecoveryApi.requestCode('laura.gomez@mycell.co')
+    await vi.advanceTimersByTimeAsync(350)
+    const replacement = await resend
+    expect(replacement.demoCode).toMatch(/^\d{6}$/)
+    const success = passwordRecoveryApi.verifyCode(
+      'laura.gomez@mycell.co',
+      replacement.demoCode ?? '',
+    )
+    await vi.advanceTimersByTimeAsync(350)
+    await expect(success).resolves.toEqual({ valid: true })
   })
 
   it('reports an expired demo code as HTTP 410', async () => {

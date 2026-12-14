@@ -16,6 +16,7 @@ vi.mock('../../features/identity/demo/isDemoAuthEnabled', () => ({
 import {
   listNotifications,
   markNotificationAsRead,
+  markNotificationsAsRead,
 } from './notificationsService'
 
 describe('notifications service', () => {
@@ -78,5 +79,13 @@ describe('notifications service', () => {
 
     await expect(markNotificationAsRead('event/23')).resolves.toBeUndefined()
     expect(request.patch).toHaveBeenCalledWith('/notificaciones/event%2F23/leer')
+  })
+
+  it('marks all selected notifications as read through the API', async () => {
+    request.patch.mockResolvedValue({ data: { ok: true } })
+
+    await expect(markNotificationsAsRead(['event-1', 'event-2'])).resolves.toBeUndefined()
+    expect(request.patch).toHaveBeenNthCalledWith(1, '/notificaciones/event-1/leer')
+    expect(request.patch).toHaveBeenNthCalledWith(2, '/notificaciones/event-2/leer')
   })
 })

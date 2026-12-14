@@ -72,6 +72,7 @@ export const navigationModules: readonly NavigationModule[] = [
   {
     key: 'stock-control',
     label: 'Dañados e inventario físico',
+    managerLabel: 'Productos dañados',
     icon: '♡',
     roles: [...ownerRoles, ...managerRoles],
     ownerPath: routes.owner.modules.stockControl,
@@ -104,7 +105,11 @@ function getPathForRole(module: NavigationModule, role: AuthRole) {
 export function getNavigationItems(user: AuthUser): NavigationItem[] {
   return navigationModules.flatMap((module) => {
     const path = getPathForRole(module, user.role)
-    if (!path || !module.roles.includes(user.role) || !user.enabledModules.includes(module.key)) {
+    if (
+      !path
+      || !module.roles.includes(user.role)
+      || (user.role !== 'DUEÑO_PRINCIPAL' && !user.enabledModules.includes(module.key))
+    ) {
       return []
     }
 

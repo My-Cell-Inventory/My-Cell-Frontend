@@ -7,6 +7,7 @@ import { useToast } from '../../../shared/ui/toast/useToast'
 import { useLowStockReport } from '../hooks/useLowStockReport'
 import { useReports } from '../hooks/useReports'
 import { routes } from '../../../shared/constants/routes'
+import { useProductos } from '../../productos/hooks/useProductos'
 
 function todayInBogota() {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -63,7 +64,9 @@ export function ReportsScreen() {
     from: dateDaysBefore(todayInBogota(), 30),
     to: todayInBogota(),
   })
+  const [productId, setProductId] = useState('')
   const [rangeError, setRangeError] = useState('')
+  const products = useProductos('all', { includeCategories: false })
 
   const targetLocals = useMemo(() => (
     localSelection.selectedLocalId === 'all'
@@ -74,8 +77,8 @@ export function ReportsScreen() {
   const localNames = useMemo(() => Object.fromEntries(
     targetLocals.map((local) => [local.id, local.name]),
   ), [targetLocals])
-  const reports = useReports(localIds, localNames, appliedRange.from, appliedRange.to)
-  const lowStock = useLowStockReport(localIds, localNames)
+  const reports = useReports(localIds, localNames, appliedRange.from, appliedRange.to, productId || undefined)
+  const lowStock = useLowStockReport(localIds, localNames, productId || undefined)
   const report = reports.report
 
   if (!user) return null
@@ -93,7 +96,7 @@ export function ReportsScreen() {
   const exportCsv = () => {
     if (!report) return
     const rows: unknown[][] = [
-      ['REPORTE MY CELL', 'Desde', appliedRange.from, 'Hasta', appliedRange.to],
+      ['REPORTE MY CELL', 'Desde', appliedRange.from, 'Hasta', appliedRange.to, 'Producto', products.products.find((product) => product.id === productId)?.name ?? 'Todos'],
       [],
       ['RESUMEN'],
       ['Ventas', report.salesCount],
@@ -219,6 +222,20 @@ export function ReportsScreen() {
         </div>
         <div className="reports-heading-actions">
           <button
+            className="button-secondary"
+            type="button"
+            onClick={() => navigate(routes.owner.modules.sales)}
+          >
+            Ventas del día
+          </button>
+          <button
+            className="button-secondary"
+            type="button"
+            onClick={() => navigate(routes.owner.modules.cash)}
+          >
+            Caja y cierres
+          </button>
+          <button
             className="button-secondary reports-export"
             type="button"
             disabled={!report}
@@ -239,6 +256,19 @@ export function ReportsScreen() {
             Hasta
             <input type="date" value={to} min={from || undefined} max={today} onChange={(event) => setTo(event.target.value)} />
           </label>
+          <label>
+            Producto
+            <select
+              value={productId}
+              onChange={(event) => setProductId(event.target.value)}
+              aria-label="Filtrar reportes por producto"
+            >
+              <option value="">Todos los productos</option>
+              {[...products.products]
+                .sort((left, right) => left.name.localeCompare(right.name, 'es'))
+                .map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
+            </select>
+          </label>
           <button className="button-primary" type="submit">Consultar</button>
         </form>
         <div className="reports-local-note">
@@ -249,6 +279,7 @@ export function ReportsScreen() {
           }</strong>
         </div>
         {rangeError && <p className="form-error" role="alert">{rangeError}</p>}
+        {products.error && <p className="form-error" role="alert">{products.error}</p>}
       </section>
 
       {reports.isLoading ? (
@@ -268,7 +299,7 @@ export function ReportsScreen() {
             <article><span>VENTAS</span><strong>{formatCurrency(report.salesTotal)}</strong><small>{report.salesCount} ventas</small></article>
             <article><span>GANANCIA</span><strong>{formatCurrency(report.profit)}</strong><small>precio - costo del momento</small></article>
             <article><span>MARGEN REAL</span><strong>{report.realMargin} %</strong><small>sobre el costo</small></article>
-            <article><span>PÉRDIDAS</span><strong>{formatCurrency(report.losses)}</strong><small>dañados al costo</small></article>
+            <article><span>PÉRDIDAS</span><strong>{formatCurrency(report.losses)}</strong><small>dañados, ventas bajo costo y faltantes</small></article>
           </div>
 
           <div className="reports-grid">

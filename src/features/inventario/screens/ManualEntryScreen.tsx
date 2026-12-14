@@ -4,6 +4,7 @@ import { useAuth } from '../../../shared/hooks/useAuth'
 import { useLocalSelection } from '../../../shared/hooks/useLocalSelection'
 import { useToast } from '../../../shared/ui/toast/useToast'
 import { useProductos } from '../../productos/hooks/useProductos'
+import { getProductAverageCost } from '../../productos/api/productosService'
 import type { ProductRecord } from '../../productos/types'
 import { recordDemoAuditEntry } from '../../users/api/usersService'
 import { CsvEntryForm } from '../components/CsvEntryForm'
@@ -168,8 +169,10 @@ export function ManualEntryScreen() {
     }).length
   ), 0)
   const inventoryValue = activeProducts.reduce((total, product) => (
-    total + product.averageCost * inventoryLocals.reduce<number>((stockTotal, local) => (
-      stockTotal + (getLocalStock(product, local.id, locals.length) ?? 0)
+    total + inventoryLocals.reduce<number>((localTotal, local) => (
+      localTotal
+      + getProductAverageCost(product, local.id)
+      * (getLocalStock(product, local.id, locals.length) ?? 0)
     ), 0)
   ), 0)
   const totalInventoryValue = selectedLocalId === 'all'
@@ -182,8 +185,9 @@ export function ManualEntryScreen() {
   ), 0)
   const inventoryValueByProduct = (product: ProductRecord) => (
     selectedLocalId === 'all'
-      ? product.averageCost * inventoryLocals.reduce<number>((total, local) => (
-        total + (getLocalStock(product, local.id, locals.length) ?? 0)
+      ? inventoryLocals.reduce<number>((total, local) => (
+        total + getProductAverageCost(product, local.id)
+        * (getLocalStock(product, local.id, locals.length) ?? 0)
       ), 0)
       : inventory.find((item) => item.productId === product.id)?.totalValue ?? 0
   )
@@ -196,6 +200,17 @@ export function ManualEntryScreen() {
       const cancelledLoad = await anularCarga(load, reason)
       updateLoad(cancelledLoad)
       showToast('Carga anulada', 'success')
+      try {
+        await recordDemoAuditEntry({
+          userName: user.name,
+          userRole: user.role,
+          store: load.localName,
+          action: 'Inventario',
+          detail: `Anuló la carga ${load.documentNumber} de ${load.supplierName}. Motivo: ${reason}`,
+        })
+      } catch {
+        showToast('Carga anulada, pero no se pudo actualizar la bitácora.', 'error')
+      }
       setSelectedCancelLoad(undefined)
       void reloadProducts()
       void reloadInventory()
@@ -284,7 +299,9 @@ export function ManualEntryScreen() {
               total + (getLocalStock(product, local.id, locals.length) ?? 0)
             ), 0)
             const value = activeProducts.reduce((total, product) => (
-              total + product.averageCost * (getLocalStock(product, local.id, locals.length) ?? 0)
+              total
+              + getProductAverageCost(product, local.id)
+              * (getLocalStock(product, local.id, locals.length) ?? 0)
             ), 0)
             const localValue = selectedLocalId === local.id
               ? totalInventoryValue
@@ -362,16 +379,32 @@ export function ManualEntryScreen() {
                             {product.categoryName && <small className="inventory-product-category">{product.categoryName}</small>}
                             {product.salePrice === null && <span className="inventory-pending-badge">Pendiente</span>}
                           </td>
-                          {stocks.map((stock, index) => (
-                            <td
-                              className={stock !== undefined && stock < product.minimumStock ? 'inventory-low-stock' : ''}
-                              key={inventoryLocals[index].id}
-                            >
-                              {stock ?? '—'}
-                            </td>
-                          ))}
+                          {stocks.map((stock, index) => {
+                            const local = inventoryLocals[index]
+                            const localAverageCost = getProductAverageCost(product, local.id)
+                            const localValue = (stock ?? 0) * localAverageCost
+                            return (
+                              <td
+                                className={stock !== undefined && stock < product.minimumStock ? 'inventory-low-stock' : ''}
+                                key={local.id}
+                              >
+                                {stock ?? '—'}
+                                {stock !== undefined && (
+                                  <small className="inventory-local-stock-value">
+                                    Costo {formatCurrency(localAverageCost)} · Valor {formatCurrency(localValue)}
+                                  </small>
+                                )}
+                              </td>
+                            )
+                          })}
                           <td>{product.minimumStock}</td>
-                          <td>{product.averageCost ? formatCurrency(product.averageCost) : '—'}</td>
+                          <td>
+                            {selectedLocalId === 'all'
+                              ? 'Por local'
+                              : getProductAverageCost(product, selectedLocalId) > 0
+                                ? formatCurrency(getProductAverageCost(product, selectedLocalId))
+                                : '—'}
+                          </td>
                           <td>{product.salePrice === null ? 'Pendiente' : formatCurrency(product.salePrice)}</td>
                           <td>{product.margin === null ? '—' : `${product.margin} %`}</td>
                           <td>{product.warrantyDays} días</td>
@@ -430,14 +463,28 @@ export function ManualEntryScreen() {
                       {product.categoryName && <p className="inventory-product-category">{product.categoryName}</p>}
                       {product.salePrice === null && <span className="inventory-pending-badge">Pendiente</span>}
                       <dl>
-                        {inventoryLocals.map((local) => (
-                          <div key={local.id}>
-                            <dt>{local.name}</dt>
-                            <dd>{getLocalStock(product, local.id, locals.length) ?? '—'}</dd>
-                          </div>
-                        ))}
+                        {inventoryLocals.map((local) => {
+                          const stock = getLocalStock(product, local.id, locals.length)
+                          const localAverageCost = getProductAverageCost(product, local.id)
+                          return (
+                            <div key={local.id}>
+                              <dt>{local.name}</dt>
+                              <dd>
+                                {stock ?? '—'}
+                                {stock !== undefined && (
+                                  <small className="inventory-local-stock-value">
+                                    Costo {formatCurrency(localAverageCost)} · Valor {formatCurrency(stock * localAverageCost)}
+                                  </small>
+                                )}
+                              </dd>
+                            </div>
+                          )
+                        })}
                         <div><dt>Mínimo</dt><dd>{product.minimumStock}</dd></div>
-                        <div><dt>Costo prom.</dt><dd>{formatCurrency(product.averageCost)}</dd></div>
+                        <div>
+                          <dt>Costo prom.</dt>
+                          <dd>{selectedLocalId === 'all' ? 'Por local' : formatCurrency(getProductAverageCost(product, selectedLocalId))}</dd>
+                        </div>
                         <div><dt>Precio venta</dt><dd>{product.salePrice === null ? 'Pendiente' : formatCurrency(product.salePrice)}</dd></div>
                         <div><dt>Margen</dt><dd>{product.margin === null ? '—' : `${product.margin} %`}</dd></div>
                         <div><dt>Garantía</dt><dd>{product.warrantyDays} días</dd></div>
@@ -618,6 +665,7 @@ export function ManualEntryScreen() {
                     products={products.filter((product) => product.status === 'active')}
                     categories={categories}
                     locals={locals}
+                    loads={loads}
                     selectedLocalId={selectedLocalId}
                     isSubmitting={isSubmitting}
                     onRegister={submitEntry}

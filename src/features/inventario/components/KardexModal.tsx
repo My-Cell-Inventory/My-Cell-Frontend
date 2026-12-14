@@ -16,10 +16,17 @@ function formatRecordedAt(value: string) {
     }).format(date)
 }
 
-function getMovementBadgeClass(type: string) {
+function getMovementBadgeClass(type: string, quantity: number) {
   const normalized = type.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase()
-  if (normalized.includes('entrada')) return 'is-inflow'
-  if (normalized.includes('salida')) return 'is-outflow'
+  if (normalized.includes('anulacion')) return 'is-adjustment'
+  if (normalized.includes('entrada') || normalized.includes('devolucion')) return 'is-inflow'
+  if (
+    normalized.includes('salida')
+    || normalized.includes('venta')
+    || normalized.includes('danado')
+  ) return 'is-outflow'
+  if (quantity > 0) return 'is-inflow'
+  if (quantity < 0) return 'is-outflow'
   return 'is-adjustment'
 }
 
@@ -75,7 +82,7 @@ export function KardexModal({ product, onClose }: KardexModalProps) {
                       {movements.map((movement, index) => (
                         <tr key={`${movement.recordedAt}-${index}`}>
                           <td>
-                            <span className={`kardex-badge ${getMovementBadgeClass(movement.type)}`}>
+                            <span className={`kardex-badge ${getMovementBadgeClass(movement.type, movement.quantity)}`}>
                               {movement.type}
                             </span>
                           </td>
@@ -91,10 +98,10 @@ export function KardexModal({ product, onClose }: KardexModalProps) {
               <ol className="kardex-timeline" aria-label={`Movimientos de ${product.name}`}>
                 {movements.map((movement, index) => (
                   <li className="kardex-timeline-item" key={`${movement.recordedAt}-${index}`}>
-                    <span className={`kardex-timeline-marker ${getMovementBadgeClass(movement.type)}`} aria-hidden="true" />
+                    <span className={`kardex-timeline-marker ${getMovementBadgeClass(movement.type, movement.quantity)}`} aria-hidden="true" />
                     <article>
                       <header>
-                        <span className={`kardex-badge ${getMovementBadgeClass(movement.type)}`}>
+                        <span className={`kardex-badge ${getMovementBadgeClass(movement.type, movement.quantity)}`}>
                           {movement.type}
                         </span>
                         <strong>{movement.quantity} unidades</strong>

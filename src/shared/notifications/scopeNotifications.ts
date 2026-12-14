@@ -8,13 +8,20 @@ export function scopeNotifications(
   if (user.role !== 'ENCARGADO') return notifications
   if (!user.assignedStore && !user.assignedStoreId) return []
   return notifications.filter((notification) => {
-    if (notification.storeId === undefined && notification.store === undefined) return true
+    const type = notification.type.normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLocaleLowerCase()
+    if (!type.includes('caja')) return false
+    if (notification.storeId === undefined && notification.store === undefined) return false
     if (user.assignedStoreId && notification.storeId && user.assignedStoreId !== notification.storeId) {
       return false
     }
     if (user.assignedStore && notification.store && user.assignedStore !== notification.store) {
       return false
     }
-    return true
+    return Boolean(
+      (user.assignedStoreId && notification.storeId === user.assignedStoreId)
+      || (user.assignedStore && notification.store === user.assignedStore),
+    )
   })
 }

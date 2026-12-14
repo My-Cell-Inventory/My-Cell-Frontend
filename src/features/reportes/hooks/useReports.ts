@@ -8,10 +8,11 @@ export function useReports(
   localNames: Record<string, string>,
   from: string,
   to: string,
+  productId?: string,
 ) {
   const localKey = useMemo(() => localIds.join('|'), [localIds])
   const [reloadVersion, setReloadVersion] = useState(0)
-  const requestKey = `${localKey}:${from}:${to}:${reloadVersion}`
+  const requestKey = `${localKey}:${from}:${to}:${productId ?? ''}:${reloadVersion}`
   const [result, setResult] = useState<{
     key: string
     report: ReportsResult | null
@@ -21,7 +22,7 @@ export function useReports(
   useEffect(() => {
     let active = true
     if (!localIds.length) return () => { active = false }
-    getReports(localIds, localNames, from, to)
+    getReports(localIds, localNames, from, to, productId)
       .then((report) => {
         if (active) setResult({ key: requestKey, report, error: '' })
       })
@@ -36,7 +37,7 @@ export function useReports(
         })
       })
     return () => { active = false }
-  }, [from, localIds, localNames, requestKey, to])
+  }, [from, localIds, localNames, productId, requestKey, to])
 
   const reload = useCallback(() => setReloadVersion((version) => version + 1), [])
   const isCurrent = result.key === requestKey

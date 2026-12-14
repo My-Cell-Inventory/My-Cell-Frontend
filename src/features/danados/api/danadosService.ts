@@ -74,6 +74,10 @@ function isDamagedRecord(value: unknown): value is DamagedRecord {
     && Number.isInteger(value.quantity)
     && typeof value.date === 'string'
     && typeof value.observation === 'string'
+    && (value.unitCost === undefined
+      || (typeof value.unitCost === 'number' && Number.isFinite(value.unitCost) && value.unitCost >= 0))
+    && (value.lossValue === undefined
+      || (typeof value.lossValue === 'number' && Number.isFinite(value.lossValue) && value.lossValue >= 0))
 }
 
 function readDemoRecords() {
@@ -104,6 +108,18 @@ function mapApiDamagedRecord(value: unknown, fallbackLocalId: string): DamagedRe
   const date = value.fecha_dano ?? value.fecha
   const rawObservation = value.observacion ?? value.descripcion
   const observation = typeof rawObservation === 'string' ? rawObservation : ''
+  const rawUnitCost = value.costo_unitario ?? value.costo_producto
+  const rawLossValue = value.valor_perdida ?? value.perdida
+  const unitCost = rawUnitCost === undefined
+    ? undefined
+    : typeof rawUnitCost === 'number' && Number.isFinite(rawUnitCost) && rawUnitCost >= 0
+      ? rawUnitCost
+      : Number.NaN
+  const lossValue = rawLossValue === undefined
+    ? unitCost === undefined ? undefined : unitCost * (typeof quantity === 'number' ? quantity : 0)
+    : typeof rawLossValue === 'number' && Number.isFinite(rawLossValue) && rawLossValue >= 0
+      ? rawLossValue
+      : Number.NaN
   if (
     (typeof id !== 'string' && typeof id !== 'number')
     || (typeof productId !== 'string' && typeof productId !== 'number')
@@ -117,6 +133,8 @@ function mapApiDamagedRecord(value: unknown, fallbackLocalId: string): DamagedRe
     || typeof date !== 'string'
     || Number.isNaN(Date.parse(date))
     || typeof observation !== 'string'
+    || (unitCost !== undefined && !Number.isFinite(unitCost))
+    || (lossValue !== undefined && !Number.isFinite(lossValue))
   ) {
     throw new DanadosServiceError('La respuesta del informe de daños tiene datos incompletos.')
   }
@@ -130,6 +148,8 @@ function mapApiDamagedRecord(value: unknown, fallbackLocalId: string): DamagedRe
     quantity,
     date: date.slice(0, 10),
     observation,
+    ...(unitCost !== undefined ? { unitCost } : {}),
+    ...(lossValue !== undefined ? { lossValue } : {}),
   }
 }
 
@@ -186,7 +206,14 @@ function validateRequest(request: DamagedRequest) {
   }
 }
 
-function makeRecord(request: DamagedRequest, id = `damaged-${Date.now()}`): DamagedRecord {
+function makeRecord(
+  request: DamagedRequest,
+  id = `damaged-${Date.now()}`,
+  unitCost = request.unitCost,
+): DamagedRecord {
+  const lossValue = typeof unitCost === 'number' && Number.isFinite(unitCost) && unitCost >= 0
+    ? unitCost * request.quantity
+    : undefined
   return {
     id,
     localId: request.localId,
@@ -197,6 +224,9 @@ function makeRecord(request: DamagedRequest, id = `damaged-${Date.now()}`): Dama
     quantity: request.quantity,
     date: request.date,
     observation: request.observation.trim(),
+    ...(lossValue !== undefined && Number.isFinite(lossValue)
+      ? { unitCost, lossValue }
+      : {}),
   }
 }
 
@@ -264,14 +294,22 @@ export async function registerDamagedProduct(request: DamagedRequest): Promise<D
     if (request.quantity > availableStock) {
       throw new DanadosServiceError('No se pudo registrar el daño.', 422)
     }
-    const record = makeRecord(request, `damaged-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
+    const record = makeRecord(
+      request,
+      `damaged-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      product.averageCostByLocal?.[request.localId] ?? product.averageCost,
+    )
     const previousRecords = readDemoRecords()
     try {
       localStorage.setItem(storageKey, JSON.stringify([record, ...previousRecords]))
       adjustDemoStock(request.localId, [{
         productId: request.productId,
         quantityDelta: -request.quantity,
-      }])
+      }], {
+        type: 'Producto dañado',
+        origin: `Producto dañado · ${request.sellerName}`,
+        recordedAt: `${request.date}T12:00:00-05:00`,
+      })
     } catch (error) {
       localStorage.setItem(storageKey, JSON.stringify(previousRecords))
       if (error instanceof DanadosServiceError) throw error

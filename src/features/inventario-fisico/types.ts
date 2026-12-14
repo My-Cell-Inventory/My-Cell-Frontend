@@ -40,6 +40,14 @@ export interface PhysicalInventoryComparisonLine {
   difference: number
 }
 
+export interface PhysicalInventoryLossLine {
+  productId: string
+  productName: string
+  quantity: number
+  unitCost: number
+  lossValue: number
+}
+
 export interface PhysicalInventoryRecord {
   id: string
   localId: string
@@ -53,6 +61,7 @@ export interface PhysicalInventoryRecord {
   damagedUnits: number
   damagedCost: number
   observation: string
+  lossesByProduct?: PhysicalInventoryLossLine[]
 }
 
 export interface PhysicalInventoryManagerResult {

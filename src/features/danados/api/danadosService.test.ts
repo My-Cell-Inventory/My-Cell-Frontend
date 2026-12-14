@@ -55,6 +55,8 @@ describe('damaged product demo registration', () => {
       quantity: 2,
       sellerName: 'Kevin Arango',
       observation: 'Caja golpeada durante el traslado',
+      unitCost: 4500,
+      lossValue: 9000,
     })
     await expect(listProducts('demo-local-centro')).resolves.toContainEqual(
       expect.objectContaining({
@@ -63,6 +65,27 @@ describe('damaged product demo registration', () => {
       }),
     )
     await expect(listDamagedRecords('demo-local-centro')).resolves.toContainEqual(record)
+  })
+
+  it('creates a demo panel notification with the responsible seller', async () => {
+    const {
+      createDemoDamagedNotification,
+      listNotifications,
+    } = await import('../../../shared/notifications/notificationsService')
+    const notification = createDemoDamagedNotification({
+      productName: request.productName,
+      sellerName: request.sellerName,
+      localId: request.localId,
+      localName: request.localName,
+    })
+
+    expect(notification).toMatchObject({
+      type: 'danado',
+      message: 'Dañado registrado: Funda iPhone 14 negra · responsable Kevin Arango (Local Centro)',
+      storeId: 'demo-local-centro',
+      read: false,
+    })
+    await expect(listNotifications()).resolves.toContainEqual(notification)
   })
 
   it('rejects insufficient stock without changing the report or inventory', async () => {

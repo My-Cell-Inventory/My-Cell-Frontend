@@ -13,7 +13,7 @@ vi.mock('../demo/isDemoAuthEnabled', () => ({
   isDemoAuthEnabled: false,
 }))
 
-import { identityApi } from './identityApi'
+import { IdentityApiError, identityApi } from './identityApi'
 
 describe('identity session API', () => {
   beforeEach(() => {
@@ -98,5 +98,42 @@ describe('identity session API', () => {
       message: 'El servidor no devolvió un token renovado.',
       status: 500,
     })
+  })
+
+  it('rejects unknown API roles instead of elevating them to the principal owner', async () => {
+    request.post.mockResolvedValueOnce({
+      data: {
+        token: 'access-token',
+        usuario: {
+          id_usuario: 18,
+          nombres: 'Alex',
+          apellidos: 'Usuario',
+          rol: 'administrador',
+          modulos: [],
+        },
+      },
+    })
+
+    await expect(identityApi.login({
+      numeroDocumento: '12345678',
+      contrasena: 'password',
+    })).rejects.toMatchObject<Partial<IdentityApiError>>({ status: 502 })
+  })
+
+  it('rejects manager profiles without an assigned local', async () => {
+    request.get.mockResolvedValueOnce({
+      data: {
+        usuario: {
+          id_usuario: 19,
+          nombres: 'Alex',
+          apellidos: 'Usuario',
+          rol: 'encargado',
+          modulos: ['sales'],
+        },
+      },
+    })
+
+    await expect(identityApi.currentUser('12345678'))
+      .rejects.toMatchObject<Partial<IdentityApiError>>({ status: 502 })
   })
 })

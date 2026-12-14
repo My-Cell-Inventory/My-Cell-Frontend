@@ -3,6 +3,7 @@ import { http } from '../../../shared/services/http'
 import { DanadosServiceError, type DamagedRecord } from '../../danados/types'
 import { listDamagedRecords } from '../../danados/api/danadosService'
 import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
+import { listLocals } from '../../locales/api/localesService'
 import {
   listProducts,
   ProductosServiceError,
@@ -16,6 +17,7 @@ import {
   type PhysicalInventoryComparisonLine,
   type PhysicalInventoryCountRequest,
   type PhysicalInventoryLine,
+  type PhysicalInventoryLossLine,
   type PhysicalInventoryManagerResult,
   type PhysicalInventoryReminder,
   type PhysicalInventoryRecord,
@@ -116,6 +118,19 @@ function isPhysicalInventoryRecord(value: unknown): value is PhysicalInventoryRe
     && Number.isInteger(value.damagedUnits)
     && typeof value.damagedCost === 'number'
     && typeof value.observation === 'string'
+    && (value.lossesByProduct === undefined || (
+      Array.isArray(value.lossesByProduct)
+      && value.lossesByProduct.every((line) => (
+        isRecord(line)
+        && typeof line.productId === 'string'
+        && typeof line.productName === 'string'
+        && Number.isInteger(line.quantity)
+        && typeof line.unitCost === 'number'
+        && Number.isFinite(line.unitCost)
+        && typeof line.lossValue === 'number'
+        && Number.isFinite(line.lossValue)
+      ))
+    ))
 }
 
 function isDemoPhysicalInventoryDraft(value: unknown): value is DemoPhysicalInventoryDraft {
@@ -231,6 +246,39 @@ function mapApiInventoryRecord(value: unknown): PhysicalInventoryRecord {
   const damagedUnits = nonNegativeInteger(value.danados_periodo ?? 0)
   const damagedCost = nonNegativeNumber(value.valor_danados ?? 0)
   const observation = value.observacion
+  const rawLosses = value.faltantes_detalle ?? value.detalle_faltantes
+  const lossesByProduct = rawLosses === undefined
+    ? undefined
+    : Array.isArray(rawLosses)
+      ? rawLosses.map((entry): PhysicalInventoryLossLine => {
+        if (!isRecord(entry)) {
+          throw new PhysicalInventoryServiceError('El detalle de faltantes tiene un formato no válido.')
+        }
+        const productId = entry.id_producto ?? entry.productId
+        const productName = entry.nombre_producto ?? entry.productName
+        const quantity = nonNegativeInteger(entry.cantidad ?? entry.quantity)
+        const unitCost = nonNegativeNumber(entry.costo_unitario ?? entry.unitCost)
+        const lossValue = nonNegativeNumber(entry.valor_faltante ?? entry.lossValue)
+        if (
+          (typeof productId !== 'string' && typeof productId !== 'number')
+          || typeof productName !== 'string'
+          || quantity === undefined
+          || unitCost === undefined
+          || lossValue === undefined
+        ) {
+          throw new PhysicalInventoryServiceError('El detalle de faltantes tiene datos incompletos.')
+        }
+        return {
+          productId: String(productId),
+          productName,
+          quantity,
+          unitCost,
+          lossValue,
+        }
+      })
+      : (() => {
+        throw new PhysicalInventoryServiceError('El detalle de faltantes tiene un formato no válido.')
+      })()
 
   if (
     (typeof id !== 'string' && typeof id !== 'number')
@@ -263,6 +311,7 @@ function mapApiInventoryRecord(value: unknown): PhysicalInventoryRecord {
     damagedUnits,
     damagedCost,
     observation,
+    ...(lossesByProduct ? { lossesByProduct } : {}),
   }
 }
 
@@ -380,6 +429,9 @@ function validateCloseRequest(request: PhysicalInventoryCloseRequest) {
   if (request.resultType !== 'charge' && request.resultType !== 'favor') {
     fieldErrors.resultType = 'Selecciona el tipo de resultado.'
   }
+  if (!request.observation.trim()) {
+    fieldErrors.observation = 'Registra una observación para cerrar el inventario.'
+  }
   if (request.observation.length > 500) {
     fieldErrors.observation = 'La observación no puede superar 500 caracteres.'
   }
@@ -398,6 +450,17 @@ function createRecord(
   date = currentDateInBogota(),
 ): PhysicalInventoryRecord {
   const totals = summarizePhysicalCount(request.lines)
+  const lossesByProduct = request.lines.flatMap((line): PhysicalInventoryLossLine[] => {
+    const quantity = Math.max(0, line.systemStock - (line.countedQuantity ?? 0))
+    if (quantity === 0) return []
+    return [{
+      productId: line.productId,
+      productName: line.productName,
+      quantity,
+      unitCost: line.averageCost,
+      lossValue: quantity * line.averageCost,
+    }]
+  })
   return {
     id,
     localId: request.localId,
@@ -411,6 +474,7 @@ function createRecord(
     damagedUnits: request.damagedUnits,
     damagedCost: request.damagedCost,
     observation: request.observation.trim(),
+    lossesByProduct,
   }
 }
 
@@ -507,7 +571,11 @@ async function closeDemoInventory(
       productId: line.productId,
       systemStock: line.systemStock,
       countedStock: getCountedStock(line),
-    })))
+    })), {
+      type: 'Ajuste de inventario físico',
+      origin: `Inventario físico · ${request.localName}`,
+      recordedAt: `${draft.date}T12:00:00-05:00`,
+    })
   } catch (error) {
     writeDemoRecords(previousRecords)
     writeDemoDrafts(drafts)
@@ -536,12 +604,20 @@ function getCountedStock(line: PhysicalInventoryLine) {
 function mapDamagedPeriod(
   damagedRecords: DamagedRecord[],
   products: ProductRecord[],
+  localId: string,
 ): { units: number; cost: number } {
-  const costByProduct = new Map(products.map((product) => [product.id, product.averageCost]))
-  return damagedRecords.reduce((summary, record) => ({
-    units: summary.units + record.quantity,
-    cost: summary.cost + record.quantity * (costByProduct.get(record.productId) ?? 0),
-  }), { units: 0, cost: 0 })
+  const costByProduct = new Map(products.map((product) => [
+    product.id,
+    product.averageCostByLocal?.[localId] ?? product.averageCost,
+  ]))
+  return damagedRecords.reduce((summary, record) => {
+    const lossValue = record.lossValue
+      ?? record.quantity * (record.unitCost ?? costByProduct.get(record.productId) ?? 0)
+    return {
+      units: summary.units + record.quantity,
+      cost: summary.cost + lossValue,
+    }
+  }, { units: 0, cost: 0 })
 }
 
 export async function listPhysicalInventoryRecords(
@@ -702,7 +778,10 @@ function mapApiInventoryReminder(value: unknown): PhysicalInventoryReminder {
 
 export async function listUpcomingPhysicalInventoryReminders(): Promise<PhysicalInventoryReminder[]> {
   if (isDemoAuthEnabled) {
-    const records = await listPhysicalInventoryRecords()
+    const [records, locals] = await Promise.all([
+      listPhysicalInventoryRecords(),
+      listLocals(),
+    ])
     const latestByLocal = new Map<string, PhysicalInventoryRecord>()
     for (const record of records) {
       const current = latestByLocal.get(record.localId)
@@ -710,12 +789,16 @@ export async function listUpcomingPhysicalInventoryReminders(): Promise<Physical
     }
 
     const today = currentDateInBogota()
-    return [...latestByLocal.values()]
-      .map((record) => {
-        const nextInventoryDate = dateDaysAfter(record.date, 180)
+    return locals
+      .filter((local) => local.status === 'active')
+      .map((local) => {
+        const latestRecord = latestByLocal.get(local.id)
+        const nextInventoryDate = latestRecord
+          ? dateDaysAfter(latestRecord.date, 180)
+          : today
         return {
-          localId: record.localId,
-          localName: record.localName,
+          localId: local.id,
+          localName: local.name,
           nextInventoryDate,
           daysRemaining: daysBetween(today, nextInventoryDate),
         }
@@ -876,7 +959,7 @@ export async function loadPhysicalInventoryCountData(
       listProducts(localId),
       listDamagedRecords(localId, lastInventoryDate ?? '', currentDateInBogota()),
     ])
-    const period = mapDamagedPeriod(damagedRecords, products)
+    const period = mapDamagedPeriod(damagedRecords, products, localId)
     return {
       products: countableProducts(products, localId),
       damagedUnits: period.units,

@@ -161,4 +161,59 @@ describe('reports service demo', () => {
     expect(report.totalLoss).toBeGreaterThanOrEqual(0)
   })
 
+  it('uses the unit cost saved on each sale instead of the current catalog cost', async () => {
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Bogota',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date())
+    localStorage.setItem('mycell_demo_sales', JSON.stringify([{
+      number: 'HIST-001',
+      localId: 'demo-local-centro',
+      localName: 'Local Centro',
+      createdAt: `${today}T10:00:00-05:00`,
+      lines: [{
+        productId: 'demo-product-1',
+        productName: 'Funda iPhone 14 negra',
+        quantity: 2,
+        unitPrice: 1000,
+        unitCostAtSale: 100,
+      }],
+      total: 2000,
+      status: 'Activa',
+    }]))
+    const { getProfitLossReport, getReports } = await import('./reportesService')
+    const localIds = ['demo-local-centro']
+    const localNames = { 'demo-local-centro': 'Local Centro' }
+
+    const profitLoss = await getProfitLossReport(localIds, localNames, today, today)
+    const report = await getReports(localIds, localNames, today, today)
+
+    expect(profitLoss.totalProfit).toBe(1800)
+    expect(profitLoss.products).toContainEqual(expect.objectContaining({
+      productId: 'demo-product-1',
+      profit: 1800,
+    }))
+    expect(report.profit).toBe(1800)
+  })
+
+  it('includes physical inventory shortages in the loss report', async () => {
+    const { getProfitLossReport } = await import('./reportesService')
+    const { listPhysicalInventoryRecords } = await import('../../inventario-fisico/api/inventariosFisicosService')
+    const [inventory] = await listPhysicalInventoryRecords('demo-local-centro')
+
+    const report = await getProfitLossReport(
+      ['demo-local-centro'],
+      { 'demo-local-centro': 'Local Centro' },
+      inventory.date,
+      inventory.date,
+    )
+
+    expect(report.products).toContainEqual(expect.objectContaining({
+      productName: `Faltantes de inventario (${inventory.localName})`,
+      loss: inventory.missingValue,
+    }))
+  })
+
 })

@@ -122,5 +122,6 @@ describe('user access rules', () => {
     expect(canViewAudit(secondary)).toBe(false)
     expect(canViewAudit({ ...secondary, enabledModules: ['audit'] })).toBe(true)
     expect(canViewAudit(principal)).toBe(true)
+    expect(canViewAudit({ ...principal, enabledModules: [] })).toBe(true)
   })
 })

@@ -4,6 +4,7 @@ import {
   getDemoPasswordForAccount,
 } from '../demo/demoCredentials'
 import { isDemoAuthEnabled } from '../demo/isDemoAuthEnabled'
+import { getDemoManagedUserByDocument } from '../../users/api/usersService'
 import type { IdentityProfile, LoginRequest, LoginResponse } from '../types'
 
 interface ApiLoginResponse {
@@ -18,7 +19,7 @@ interface ApiIdentityProfile {
   numero_documento?: string
   nombres: string
   apellidos: string
-  rol: 'dueno' | 'dueno_principal' | 'dueno_secundario' | 'encargado'
+  rol: string
   tipo_dueno?: 'principal' | 'secundario'
   modulos: string[]
   id_local?: number | string | null
@@ -64,36 +65,67 @@ async function loginWithDemo(payload: LoginRequest): Promise<LoginResponse> {
     throw new IdentityApiError('Completa los campos requeridos.', 400)
   }
 
-  const account = findDemoAccountByDocument(payload.numeroDocumento.trim())
-  if (!account || payload.contrasena !== getDemoPasswordForAccount(account.id)) {
+  const documentNumber = payload.numeroDocumento.trim()
+  const account = findDemoAccountByDocument(documentNumber)
+  const managedUser = getDemoManagedUserByDocument(documentNumber)
+  if (!account || !managedUser) {
+    throw new IdentityApiError('Credenciales inválidas.', 401)
+  }
+  if (managedUser.status !== 'active') {
+    throw new IdentityApiError(
+      'La cuenta está desactivada. Pide al Dueño Principal que la reactive.',
+      403,
+    )
+  }
+  if (payload.contrasena !== getDemoPasswordForAccount(account.id)) {
     throw new IdentityApiError('Credenciales inválidas.', 401)
   }
 
-  return createDemoResponse(account, `demo-token-${account.id}`)
+  return createDemoResponse({
+    ...account,
+    name: `${managedUser.firstName} ${managedUser.lastName}`,
+    role: managedUser.role,
+    enabledModules: managedUser.enabledModules,
+    assignedStore: managedUser.assignedStore ?? account.assignedStore,
+    assignedStoreId: managedUser.assignedStoreId ?? account.assignedStoreId,
+  }, `demo-token-${account.id}`)
+}
+
+function mapApiRole(user: ApiIdentityProfile): IdentityProfile['role'] {
+  if (user.rol === 'encargado') return 'ENCARGADO'
+  if (user.rol === 'dueno_principal' || (user.rol === 'dueno' && user.tipo_dueno === 'principal')) {
+    return 'DUEÑO_PRINCIPAL'
+  }
+  if (user.rol === 'dueno_secundario' || (user.rol === 'dueno' && user.tipo_dueno === 'secundario')) {
+    return 'DUEÑO_SECUNDARIO'
+  }
+  throw new IdentityApiError('La respuesta del perfil tiene un rol no válido.', 502)
 }
 
 function mapApiProfile(
   user: ApiIdentityProfile,
   documentNumber: string,
 ): IdentityProfile {
+  if (!user || typeof user !== 'object') {
+    throw new IdentityApiError('La respuesta del perfil no tiene un formato válido.', 502)
+  }
+  const role = mapApiRole(user)
   if (
     (typeof user.id_usuario !== 'string' && typeof user.id_usuario !== 'number')
     || typeof user.nombres !== 'string'
     || typeof user.apellidos !== 'string'
     || !Array.isArray(user.modulos)
     || !user.modulos.every((module) => typeof module === 'string')
+    || (role === 'ENCARGADO'
+      && (user.id_local === undefined || user.id_local === null || String(user.id_local).trim() === ''))
   ) {
-    throw new IdentityApiError('La respuesta del perfil no tiene un formato válido.', 500)
+    throw new IdentityApiError('La respuesta del perfil no tiene un formato válido.', 502)
   }
   return {
     id: String(user.id_usuario),
     documentNumber: user.numero_documento ?? documentNumber,
     name: [user.nombres, user.apellidos].filter(Boolean).join(' '),
-    role: user.rol === 'encargado'
-      ? 'ENCARGADO'
-      : user.rol === 'dueno_secundario' || user.tipo_dueno === 'secundario'
-        ? 'DUEÑO_SECUNDARIO'
-        : 'DUEÑO_PRINCIPAL',
+    role,
     enabledModules: user.modulos,
     ...(user.local_asignado !== undefined ? { assignedStore: user.local_asignado } : {}),
     ...(user.id_local === undefined || user.id_local === null
@@ -113,6 +145,9 @@ export const identityApi = {
       contrasena: payload.contrasena,
     })
 
+    if (!data || typeof data.token !== 'string' || !data.token.trim()) {
+      throw new IdentityApiError('La respuesta de inicio de sesión no tiene un formato válido.', 502)
+    }
     return {
       token: data.token,
       expiresAt: data.expira_en ?? data.expires_at,

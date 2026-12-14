@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createManagedUser,
+  getDemoManagedUserByDocument,
   getManagedUserModules,
   listManagedUsers,
   setManagedUserActive,
@@ -146,6 +147,7 @@ describe('managed users service', () => {
     await expect(setManagedUserActive(manager, false)).resolves.toMatchObject({
       status: 'inactive',
     })
+    expect(getDemoManagedUserByDocument(manager.documentNumber)?.status).toBe('inactive')
     await expect(listManagedUsers()).resolves.toContainEqual(
       expect.objectContaining({ id: manager.id, status: 'inactive' }),
     )

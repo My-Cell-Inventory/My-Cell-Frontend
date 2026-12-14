@@ -8,6 +8,7 @@ import type {
   CatalogProduct,
   ProductCost,
   ProductFormValues,
+  DemoStockMovementMetadata,
   ProductRecord,
   ProductStatus,
 } from '../types'
@@ -34,7 +35,7 @@ const initialProducts: ProductRecord[] = [
   { id: 'demo-product-5', name: 'Cargador rápido 20W USB-C', categoryId: 'cat-cargadores', categoryName: 'Cargadores', averageCost: 18000, margin: 94, salePrice: 35000, minimumStock: 5, warrantyDays: 90, stockTotal: 15, stockByLocal: { 'demo-local-centro': 12, 'demo-local-unicentro': 3 }, status: 'active', hasMovements: true },
   { id: 'demo-product-6', name: 'Cable USB-C a Lightning 1 m', categoryId: 'cat-cables', categoryName: 'Cables', averageCost: 6500, margin: 131, salePrice: 15000, minimumStock: 8, warrantyDays: 60, stockTotal: 34, stockByLocal: { 'demo-local-centro': 20, 'demo-local-unicentro': 14 }, status: 'active', hasMovements: true },
   { id: 'demo-product-7', name: 'Audífonos Bluetooth TWS Pro', categoryId: 'cat-audio', categoryName: 'Audio', averageCost: 32000, margin: 103, salePrice: 65000, minimumStock: 4, warrantyDays: 180, stockTotal: 12, stockByLocal: { 'demo-local-centro': 7, 'demo-local-unicentro': 5 }, status: 'active', hasMovements: true },
-  { id: 'demo-product-8', name: 'Power bank 10.000 mAh', categoryId: 'cat-cargadores', categoryName: 'Cargadores', averageCost: 38000, margin: null, salePrice: null, minimumStock: 3, warrantyDays: 180, stockTotal: 9, stockByLocal: { 'demo-local-centro': 5, 'demo-local-unicentro': 4 }, status: 'active', hasMovements: false },
+  { id: 'demo-product-8', name: 'Power bank 10.000 mAh', categoryId: 'cat-cargadores', categoryName: 'Cargadores', averageCost: 38000, margin: null, salePrice: null, minimumStock: 3, warrantyDays: 180, stockTotal: 9, stockByLocal: { 'demo-local-centro': 5, 'demo-local-unicentro': 4 }, status: 'active', hasMovements: true },
 ]
 
 export class ProductosServiceError extends Error {
@@ -85,6 +86,12 @@ function isProduct(value: unknown): value is ProductRecord {
     && typeof item.categoryId === 'string'
     && typeof item.categoryName === 'string'
     && typeof item.averageCost === 'number'
+    && (item.averageCostByLocal === undefined || (
+      Boolean(item.averageCostByLocal)
+      && Object.values(item.averageCostByLocal).every((cost) => (
+        typeof cost === 'number' && Number.isFinite(cost) && cost >= 0
+      ))
+    ))
     && (item.margin === null || typeof item.margin === 'number')
     && (item.salePrice === null || typeof item.salePrice === 'number')
     && typeof item.minimumStock === 'number'
@@ -114,9 +121,16 @@ function isHistory(value: unknown): value is PriceHistoryRecord {
 function readProducts() {
   return readJson(productsStorageKey, initialProducts, isProduct).map((product) => {
     const seededProduct = initialProducts.find((seed) => seed.id === product.id)
-    return product.stockByLocal || !seededProduct?.stockByLocal
-      ? product
-      : { ...product, stockByLocal: seededProduct.stockByLocal }
+    const stockByLocal = product.stockByLocal ?? seededProduct?.stockByLocal
+    const averageCostByLocal = product.averageCostByLocal
+      ?? Object.fromEntries(Object.keys(stockByLocal ?? {}).map((localId) => (
+        [localId, product.averageCost]
+      )))
+    return {
+      ...product,
+      ...(stockByLocal ? { stockByLocal } : {}),
+      averageCostByLocal,
+    }
   })
 }
 
@@ -133,6 +147,30 @@ function writeProducts(products: ProductRecord[]) {
   localStorage.setItem(productsStorageKey, JSON.stringify(products))
 }
 
+export function getProductAverageCost(product: ProductRecord, localId?: string) {
+  return localId && localId !== 'all'
+    ? product.averageCostByLocal?.[localId] ?? product.averageCost
+    : product.averageCost
+}
+
+function addDemoStockMovement(
+  product: ProductRecord,
+  localId: string,
+  quantity: number,
+  metadata: DemoStockMovementMetadata,
+): ProductRecord['demoStockMovements'] {
+  if (quantity === 0) return product.demoStockMovements
+  const movement = {
+    id: `demo-movement-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    localId,
+    type: metadata.type,
+    quantity,
+    recordedAt: metadata.recordedAt ?? new Date().toISOString(),
+    origin: metadata.origin,
+  }
+  return [...(product.demoStockMovements ?? []), movement]
+}
+
 export function applyDemoStockEntry(
   localId: string,
   lines: Array<{ productId: string; quantity: number; unitCost: number }>,
@@ -141,6 +179,10 @@ export function applyDemoStockEntry(
   const updatedProducts = [...products]
 
   lines.forEach((line) => {
+    if (!localId || !Number.isInteger(line.quantity) || line.quantity <= 0
+      || !Number.isFinite(line.unitCost) || line.unitCost <= 0) {
+      throw new ProductosServiceError('La cantidad y el costo de entrada no son válidos.', 400)
+    }
     const index = updatedProducts.findIndex((product) => product.id === line.productId)
     if (index < 0) {
       throw new ProductosServiceError('Uno de los productos ya no está disponible.', 400)
@@ -148,6 +190,7 @@ export function applyDemoStockEntry(
 
     const product = updatedProducts[index]
     const currentLocalStock = product.stockByLocal?.[localId] ?? 0
+    const currentLocalAverageCost = getProductAverageCost(product, localId)
     const nextStockByLocal = {
       ...product.stockByLocal,
       [localId]: currentLocalStock + line.quantity,
@@ -156,9 +199,19 @@ export function applyDemoStockEntry(
     const averageCost = nextStockTotal > 0
       ? Math.round((product.averageCost * product.stockTotal + line.unitCost * line.quantity) / nextStockTotal)
       : line.unitCost
+    const averageCostByLocal = {
+      ...product.averageCostByLocal,
+      [localId]: currentLocalStock + line.quantity > 0
+        ? Math.round(
+          (currentLocalAverageCost * currentLocalStock + line.unitCost * line.quantity)
+          / (currentLocalStock + line.quantity),
+        )
+        : line.unitCost,
+    }
     updatedProducts[index] = {
       ...product,
       averageCost,
+      averageCostByLocal,
       stockTotal: nextStockTotal,
       stockByLocal: nextStockByLocal,
       hasMovements: true,
@@ -171,6 +224,7 @@ export function applyDemoStockEntry(
 export function applyDemoStockExit(
   localId: string,
   lines: Array<{ productId: string; quantity: number }>,
+  metadata: DemoStockMovementMetadata = { type: 'Venta', origin: 'Venta' },
 ) {
   const products = readProducts()
   const quantitiesByProduct = new Map<string, number>()
@@ -206,6 +260,7 @@ export function applyDemoStockExit(
         ...product.stockByLocal,
         [localId]: localStock - quantity,
       },
+      demoStockMovements: addDemoStockMovement(product, localId, -quantity, metadata),
       hasMovements: true,
     }
   }))
@@ -214,6 +269,10 @@ export function applyDemoStockExit(
 export function returnDemoStockExit(
   localId: string,
   lines: Array<{ productId: string; quantity: number }>,
+  metadata: DemoStockMovementMetadata = {
+    type: 'Devolución por venta anulada',
+    origin: 'Venta anulada',
+  },
 ) {
   const products = readProducts()
   const quantitiesByProduct = new Map<string, number>()
@@ -245,6 +304,7 @@ export function returnDemoStockExit(
         ...product.stockByLocal,
         [localId]: localStock + quantity,
       },
+      demoStockMovements: addDemoStockMovement(product, localId, quantity, metadata),
       hasMovements: true,
     }
   }))
@@ -253,6 +313,7 @@ export function returnDemoStockExit(
 export function adjustDemoStock(
   localId: string,
   adjustments: Array<{ productId: string; quantityDelta: number }>,
+  metadata: DemoStockMovementMetadata = { type: 'Ajuste de inventario', origin: 'Ajuste' },
 ) {
   const products = readProducts()
   const deltaByProduct = new Map<string, number>()
@@ -291,6 +352,7 @@ export function adjustDemoStock(
         ...product.stockByLocal,
         [localId]: localStock + delta,
       },
+      demoStockMovements: addDemoStockMovement(product, localId, delta, metadata),
       hasMovements: true,
     }
   }))
@@ -299,6 +361,10 @@ export function adjustDemoStock(
 export function reconcileDemoStock(
   localId: string,
   counts: Array<{ productId: string; systemStock: number; countedStock: number }>,
+  metadata: DemoStockMovementMetadata = {
+    type: 'Ajuste de inventario físico',
+    origin: 'Conteo físico',
+  },
 ) {
   const products = readProducts()
   const countByProduct = new Map<string, { systemStock: number; countedStock: number }>()
@@ -345,6 +411,7 @@ export function reconcileDemoStock(
         ...product.stockByLocal,
         [localId]: count.countedStock,
       },
+      demoStockMovements: addDemoStockMovement(product, localId, quantityDelta, metadata),
       hasMovements: true,
     }
   }))
@@ -387,16 +454,26 @@ export function reverseDemoStockEntry(
     const reversal = reversalsByProduct.get(product.id)
     if (!reversal) return product
     const localStock = product.stockByLocal?.[localId] ?? 0
+    const nextLocalStock = localStock - reversal.quantity
+    const localAverageCost = getProductAverageCost(product, localId)
     const nextStockTotal = product.stockTotal - reversal.quantity
     const nextAverageCost = nextStockTotal > 0
       ? Math.max(0, Math.round(
         (product.averageCost * product.stockTotal - reversal.value) / nextStockTotal,
       ))
-      : product.averageCost
+      : 0
     return {
       ...product,
       stockTotal: nextStockTotal,
       averageCost: nextAverageCost,
+      averageCostByLocal: {
+        ...product.averageCostByLocal,
+        [localId]: nextLocalStock > 0
+          ? Math.max(0, Math.round(
+            (localAverageCost * localStock - reversal.value) / nextLocalStock,
+          ))
+          : 0,
+      },
       stockByLocal: {
         ...product.stockByLocal,
         [localId]: localStock - reversal.quantity,
@@ -474,6 +551,7 @@ interface ApiProduct {
   dias_garantia?: number
   stock_total?: number
   stock_por_local?: Record<string, number>
+  costo_promedio_por_local?: Record<string, number>
   activo: boolean
   tiene_movimientos?: boolean
 }
@@ -510,16 +588,27 @@ function mapProduct(product: ApiProduct, localId?: string): ProductRecord {
     ? product.categoria
     : category?.nombre ?? ''
   let stockByLocal = product.stock_por_local ? { ...product.stock_por_local } : undefined
+  let averageCostByLocal = product.costo_promedio_por_local
+    ? { ...product.costo_promedio_por_local }
+    : undefined
   if (localId && product.stock_total !== undefined) {
     stockByLocal ??= {}
     stockByLocal[localId] = product.stock_total
   }
+  if (localId && localId !== 'all' && product.costo_promedio !== undefined) {
+    averageCostByLocal ??= {}
+    averageCostByLocal[localId] ??= product.costo_promedio
+  }
+  const averageCost = localId && localId !== 'all'
+    ? averageCostByLocal?.[localId] ?? product.costo_promedio ?? 0
+    : product.costo_promedio ?? 0
   return {
     id: String(product.id_producto),
     name: product.nombre,
     categoryId: categoryId === undefined ? '' : String(categoryId),
     categoryName,
-    averageCost: product.costo_promedio ?? 0,
+    averageCost,
+    averageCostByLocal,
     margin: product.margen ?? null,
     salePrice: product.precio_venta ?? null,
     minimumStock: product.stock_minimo ?? 0,
@@ -527,14 +616,20 @@ function mapProduct(product: ApiProduct, localId?: string): ProductRecord {
     stockTotal: product.stock_total ?? Object.values(stockByLocal ?? {}).reduce((total, stock) => total + stock, 0),
     stockByLocal,
     status: product.activo ? 'active' : 'inactive',
-    hasMovements: product.tiene_movimientos ?? false,
+    hasMovements: product.tiene_movimientos ?? true,
   }
 }
 
 export async function listProducts(localId = 'all'): Promise<ProductRecord[]> {
   if (isDemoAuthEnabled) {
     await waitForDemo()
-    return readProducts()
+    const products = readProducts()
+    return localId === 'all'
+      ? products
+      : products.map((product) => ({
+        ...product,
+        averageCost: getProductAverageCost(product, localId),
+      }))
   }
   try {
     const { data } = await http.get<ApiProduct[]>('/productos', {
@@ -576,7 +671,7 @@ export async function listCatalog(localId: string): Promise<CatalogProduct[]> {
       throw new ProductosServiceError('La respuesta del catálogo tiene un formato inválido.', 500)
     }
 
-    return data.map((value) => {
+    return data.flatMap((value) => {
       if (!value || typeof value !== 'object') {
         throw new ProductosServiceError('La respuesta del catálogo tiene un formato inválido.', 500)
       }
@@ -585,7 +680,13 @@ export async function listCatalog(localId: string): Promise<CatalogProduct[]> {
         nombre?: unknown
         precio_venta?: unknown
         dias_garantia?: unknown
+        activo?: unknown
       }
+      if (
+        product.precio_venta === null
+        || product.precio_venta === undefined
+        || product.activo === false
+      ) return []
       if (
         (typeof product.id_producto !== 'string' && typeof product.id_producto !== 'number')
         || typeof product.nombre !== 'string'
@@ -594,7 +695,7 @@ export async function listCatalog(localId: string): Promise<CatalogProduct[]> {
       ) {
         throw new ProductosServiceError('La respuesta del catálogo tiene un formato inválido.', 500)
       }
-      return {
+      return [{
         id: String(product.id_producto),
         name: product.nombre,
         salePrice: product.precio_venta,
@@ -602,7 +703,7 @@ export async function listCatalog(localId: string): Promise<CatalogProduct[]> {
           && Number.isFinite(product.dias_garantia)
           ? { warrantyDays: product.dias_garantia }
           : {}),
-      }
+      }]
     })
   } catch (error) {
     if (error instanceof ProductosServiceError) throw error
@@ -617,7 +718,11 @@ export async function listCatalog(localId: string): Promise<CatalogProduct[]> {
 export async function listPendingProducts(localId = 'all'): Promise<ProductRecord[]> {
   if (isDemoAuthEnabled) {
     await waitForDemo()
-    return readProducts().filter((product) => product.status === 'active' && product.salePrice === null)
+    return readProducts()
+      .filter((product) => product.status === 'active' && product.salePrice === null)
+      .map((product) => localId === 'all'
+        ? product
+        : { ...product, averageCost: getProductAverageCost(product, localId) })
   }
   try {
     const { data } = await http.get<ApiProduct[]>('/productos', {
@@ -646,13 +751,14 @@ export async function getProductCost(productId: string, localId: string): Promis
     await waitForDemo()
     const product = readProducts().find((item) => item.id === productId)
     if (!product) throw new ProductosServiceError('No se encontró el producto.', 404)
-    if (product.averageCost <= 0) {
+    const averageCost = getProductAverageCost(product, localId)
+    if (averageCost <= 0) {
       throw new ProductosServiceError('Sin costo registrado aún', 404)
     }
     return {
-      averageCost: product.averageCost,
+      averageCost,
       margin: product.margin,
-      suggestedPrice: calculateSuggestedPrice(product.averageCost, product.margin),
+      suggestedPrice: calculateSuggestedPrice(averageCost, product.margin),
     }
   }
   try {
@@ -664,14 +770,13 @@ export async function getProductCost(productId: string, localId: string): Promis
       !Number.isFinite(data?.costo_promedio)
       || data.costo_promedio < 0
       || (data.margen !== null && !Number.isFinite(data.margen))
-      || (data.precio_sugerido !== null && !Number.isFinite(data.precio_sugerido))
     ) {
       throw new ProductosServiceError('La respuesta del costo promedio no tiene un formato válido.', 500)
     }
     return {
       averageCost: data.costo_promedio,
       margin: data.margen,
-      suggestedPrice: data.precio_sugerido,
+      suggestedPrice: calculateSuggestedPrice(data.costo_promedio, data.margen),
     }
   } catch (error) {
     if (error instanceof ProductosServiceError) throw error
@@ -936,6 +1041,31 @@ function validateDemoProduct(values: ProductFormValues, products: ProductRecord[
   return name
 }
 
+function validateProductValues(values: ProductFormValues, allowUncategorizedPending = false) {
+  const name = values.name.trim()
+  const fieldErrors: ProductosServiceError['fieldErrors'] = {}
+  if (!name) fieldErrors.name = 'Escribe el nombre del producto.'
+  if (!values.categoryId && !allowUncategorizedPending) {
+    fieldErrors.categoryId = 'Selecciona una categoría.'
+  }
+  if (!Number.isInteger(values.minimumStock) || values.minimumStock < 0) {
+    fieldErrors.minimumStock = 'Ingresa un número entero igual o mayor a cero.'
+  }
+  if (!Number.isInteger(values.warrantyDays) || values.warrantyDays < 0) {
+    fieldErrors.warrantyDays = 'Ingresa un número entero igual o mayor a cero.'
+  }
+  if (values.margin !== null && (!Number.isFinite(values.margin) || values.margin < 0)) {
+    fieldErrors.margin = 'Ingresa un margen válido igual o mayor a cero.'
+  }
+  if (values.salePrice !== null && (!Number.isFinite(values.salePrice) || values.salePrice <= 0)) {
+    fieldErrors.salePrice = 'Ingresa un precio mayor a cero.'
+  }
+  if (Object.keys(fieldErrors).length > 0) {
+    throw new ProductosServiceError('Revisa los campos del producto.', 400, fieldErrors)
+  }
+  return name
+}
+
 function validateDemoCategoryAssignment(
   categoryId: string,
   categories: ProductCategory[],
@@ -962,7 +1092,7 @@ function addHistory(
 ) {
   const actorName = (() => {
     try {
-      const stored = localStorage.getItem('mycell_demo_session')
+      const stored = localStorage.getItem('mycell_user')
       if (!stored) return 'Usuario MY CELL'
       const session = JSON.parse(stored) as { name?: string }
       return session.name ?? 'Usuario MY CELL'
@@ -985,9 +1115,9 @@ function addHistory(
 
 export async function createProduct(
   values: ProductFormValues,
-  options: { skipGlobalErrorToast?: boolean } = {},
+  options: { skipGlobalErrorToast?: boolean; allowUncategorizedPending?: boolean } = {},
 ): Promise<ProductRecord> {
-  const name = values.name.trim()
+  const name = validateProductValues(values, options.allowUncategorizedPending)
   if (isDemoAuthEnabled) {
     await waitForDemo()
     const products = readProducts()
@@ -1043,7 +1173,7 @@ export async function createProduct(
 }
 
 export async function updateProduct(product: ProductRecord, values: ProductFormValues): Promise<ProductRecord> {
-  const name = values.name.trim()
+  const name = validateProductValues(values)
   if (isDemoAuthEnabled) {
     await waitForDemo()
     const products = readProducts()

@@ -3,6 +3,7 @@ import { http } from '../../../shared/services/http'
 import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
 import {
   applyDemoStockExit,
+  getProductAverageCost,
   listProducts,
   ProductosServiceError,
   returnDemoStockExit,
@@ -144,6 +145,12 @@ function mapApiSaleLine(value: unknown): SaleRecordLine {
     'precio_venta',
     'unitPrice',
   )) ?? numberValue(firstValue(productRecord, 'precio_venta', 'salePrice'))
+  const unitCostAtSale = numberValue(firstValue(
+    value,
+    'costo_unitario',
+    'costo_en_venta',
+    'unitCostAtSale',
+  )) ?? numberValue(firstValue(productRecord, 'costo_unitario', 'averageCost'))
   const claimedQuantity = numberValue(firstValue(
     value,
     'unidades_reclamadas',
@@ -178,6 +185,7 @@ function mapApiSaleLine(value: unknown): SaleRecordLine {
     productName: name,
     quantity,
     ...(unitPrice !== undefined ? { unitPrice } : {}),
+    ...(unitCostAtSale !== undefined ? { unitCostAtSale } : {}),
     ...((claimedQuantity !== undefined || hasBeenClaimed)
       ? { claimedQuantity: claimedQuantity ?? quantity }
       : {}),
@@ -577,6 +585,7 @@ function readDemoSales(): DemoSaleRecord[] {
           const quantity = numberValue(line.quantity)
           if (!productName || quantity === undefined || quantity < 1) return []
           const unitPrice = numberValue(line.unitPrice)
+          const unitCostAtSale = numberValue(line.unitCostAtSale)
           const claimedQuantity = numberValue(line.claimedQuantity)
           const warrantyDays = numberValue(line.warrantyDays)
           const warrantyExpiresAt = stringValue(line.warrantyExpiresAt)
@@ -589,6 +598,7 @@ function readDemoSales(): DemoSaleRecord[] {
             productName,
             quantity,
             ...(unitPrice !== undefined ? { unitPrice } : {}),
+            ...(unitCostAtSale !== undefined ? { unitCostAtSale } : {}),
             ...(claimedQuantity !== undefined ? { claimedQuantity } : {}),
             ...(warrantyDays !== undefined ? { warrantyDays } : {}),
             ...(warrantyExpiresAt ? { warrantyExpiresAt } : {}),
@@ -848,7 +858,10 @@ export async function cancelSale(saleId: string, reason: string): Promise<void> 
     }
     localStorage.setItem(salesStorageKey, JSON.stringify(updatedSales))
     try {
-      returnDemoStockExit(sale.localId, stockLines)
+      returnDemoStockExit(sale.localId, stockLines, {
+        type: 'Devolución por venta anulada',
+        origin: `Venta #${saleId} anulada · ${normalizedReason}`,
+      })
     } catch (error) {
       localStorage.setItem(salesStorageKey, JSON.stringify(sales))
       if (error instanceof ProductosServiceError) {
@@ -906,9 +919,20 @@ export async function registerSale(
       }
       return sum + price * line.quantity
     }, 0)
+    const sales = readDemoSales()
+    const lastNumber = sales.reduce((maximum, sale) => {
+      const number = Number(sale.number)
+      return Number.isSafeInteger(number) ? Math.max(maximum, number) : maximum
+    }, 1050)
+    const result = { saleNumber: String(lastNumber + 1), total }
+    const recordedAt = new Date().toISOString()
 
     try {
-      applyDemoStockExit(request.localId, request.lines)
+      applyDemoStockExit(request.localId, request.lines, {
+        type: 'Venta',
+        origin: `Venta #${result.saleNumber}`,
+        recordedAt,
+      })
     } catch (error) {
       if (error instanceof ProductosServiceError && error.status === 422) {
         throw new VentasServiceError('No se pudo completar la venta', 422)
@@ -916,22 +940,32 @@ export async function registerSale(
       throw error
     }
 
-    const sales = readDemoSales()
-    const result = { saleNumber: String(1051 + sales.length), total }
     const productsById = new Map(products.map((product) => [product.id, product]))
-    const lines: SaleRecordLine[] = metadata?.lines ?? request.lines.flatMap((line) => {
+    const displayLinesById = new Map(
+      (metadata?.lines ?? []).flatMap((line) => line.productId
+        ? [[line.productId, line] as const]
+        : []),
+    )
+    const lines: SaleRecordLine[] = request.lines.flatMap((line) => {
       const product = productsById.get(line.productId)
-      return product
-        ? [{
-          productId: line.productId,
-          productName: product.name,
-          quantity: line.quantity,
-          ...(product.salePrice !== null ? { unitPrice: product.salePrice } : {}),
-          ...(product.warrantyDays !== undefined
-            ? { warrantyDays: product.warrantyDays }
-            : {}),
-        }]
-        : []
+      if (!product) return []
+      const displayLine = displayLinesById.get(line.productId)
+      const warrantyDays = product.warrantyDays ?? displayLine?.warrantyDays
+      return [{
+        productId: line.productId,
+        productName: displayLine?.productName ?? product.name,
+        quantity: line.quantity,
+        ...(priceById.get(line.productId) !== undefined
+          ? { unitPrice: priceById.get(line.productId) }
+          : {}),
+        unitCostAtSale: getProductAverageCost(product, request.localId),
+        ...(warrantyDays !== undefined
+          ? {
+            warrantyDays,
+            warrantyExpiresAt: addDays(dateOnly(recordedAt), warrantyDays),
+          }
+          : {}),
+      }]
     })
     localStorage.setItem(salesStorageKey, JSON.stringify([
       ...sales,
@@ -944,12 +978,8 @@ export async function registerSale(
           ?? demoPaymentMethods.find((method) => method.id === request.paymentMethodId)?.name
           ?? '—',
         sellerName: metadata?.sellerName ?? null,
-        createdAt: new Date().toISOString(),
-        lines: lines.map((line, index) => ({
-          ...line,
-          productId: line.productId ?? request.lines[index]?.productId,
-          unitPrice: line.unitPrice ?? priceById.get(request.lines[index]?.productId ?? ''),
-        })),
+        createdAt: recordedAt,
+        lines,
       },
     ]))
     return result

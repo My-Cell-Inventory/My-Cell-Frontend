@@ -6,6 +6,7 @@ import { useLocalSelection } from '../../../shared/hooks/useLocalSelection'
 import { useToast } from '../../../shared/ui/toast/useToast'
 import { routes } from '../../../shared/constants/routes'
 import { useProfitLossReport } from '../hooks/useProfitLossReport'
+import { useProductos } from '../../productos/hooks/useProductos'
 
 function todayInBogota() {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -50,7 +51,9 @@ export function ProfitLossReportScreen() {
     from: dateDaysBefore(today, 30),
     to: today,
   })
+  const [productId, setProductId] = useState('')
   const [rangeError, setRangeError] = useState('')
+  const products = useProductos('all', { includeCategories: false })
 
   const targetLocals = useMemo(() => (
     localSelection.selectedLocalId === 'all'
@@ -61,7 +64,13 @@ export function ProfitLossReportScreen() {
   const localNames = useMemo(() => Object.fromEntries(
     targetLocals.map((local) => [local.id, local.name]),
   ), [targetLocals])
-  const result = useProfitLossReport(localIds, localNames, appliedRange.from, appliedRange.to)
+  const result = useProfitLossReport(
+    localIds,
+    localNames,
+    appliedRange.from,
+    appliedRange.to,
+    productId || undefined,
+  )
   const report = result.report
 
   if (!user) return null
@@ -79,7 +88,7 @@ export function ProfitLossReportScreen() {
   const exportCsv = () => {
     if (!report) return
     const rows: unknown[][] = [
-      ['REPORTE GANANCIAS Y PÉRDIDAS', 'Desde', appliedRange.from, 'Hasta', appliedRange.to],
+      ['REPORTE GANANCIAS Y PÉRDIDAS', 'Desde', appliedRange.from, 'Hasta', appliedRange.to, 'Producto', products.products.find((product) => product.id === productId)?.name ?? 'Todos'],
       [],
       ['Totales', 'Ventas', 'Ganancia', 'Pérdidas', 'Margen real'],
       ['', report.totalSales, report.totalProfit, report.totalLoss, `${report.realMargin}%`],
@@ -163,6 +172,19 @@ export function ProfitLossReportScreen() {
             Hasta
             <input type="date" value={to} min={from || undefined} max={today} onChange={(event) => setTo(event.target.value)} />
           </label>
+          <label>
+            Producto
+            <select
+              value={productId}
+              onChange={(event) => setProductId(event.target.value)}
+              aria-label="Filtrar ganancias y pérdidas por producto"
+            >
+              <option value="">Todos los productos</option>
+              {[...products.products]
+                .sort((left, right) => left.name.localeCompare(right.name, 'es'))
+                .map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
+            </select>
+          </label>
           <button className="button-primary" type="submit">Consultar</button>
         </form>
         <div className="reports-local-note">
@@ -172,6 +194,7 @@ export function ProfitLossReportScreen() {
           }</strong>
         </div>
         {rangeError && <p className="form-error" role="alert">{rangeError}</p>}
+        {products.error && <p className="form-error" role="alert">{products.error}</p>}
       </section>
 
       {result.isLoading ? (
