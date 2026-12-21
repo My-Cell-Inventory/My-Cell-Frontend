@@ -6356,6 +6356,17 @@ input:focus-visible {
   background: var(--color-page);
 }
 
+:root[data-theme='dark'] .product-status-badge.is-active {
+  border-color: rgb(88 214 141 / 35%);
+  background: rgb(88 214 141 / 12%);
+}
+
+:root[data-theme='dark'] .product-status-badge.is-pending {
+  border-color: rgb(246 189 112 / 35%);
+  color: var(--color-warning);
+  background: rgb(246 189 112 / 12%);
+}
+
 .is-pending-price {
   color: #a66a12;
   font-weight: 800;
@@ -7493,7 +7504,11 @@ input:focus-visible {
   gap: 15px;
   padding: 16px;
   border-top: 1px solid var(--color-border);
-  background: #f7f9fc;
+  background: var(--color-page);
+}
+
+:root[data-theme='dark'] .sales-cart-form {
+  background: var(--color-surface);
 }
 
 .sales-field {
@@ -7572,6 +7587,12 @@ input:focus-visible {
   border: 2px solid var(--color-blue);
   color: var(--color-blue);
   background: #eef6ff;
+}
+
+:root[data-theme='dark'] .sales-payment-options button.is-selected {
+  border-color: #55b4ff;
+  color: #72c4ff;
+  background: rgb(8 116 209 / 18%);
 }
 
 .sales-payment-fieldset[aria-invalid="true"] .sales-payment-options button {
@@ -8235,6 +8256,17 @@ input:focus-visible {
   background: #fff9ee;
 }
 
+:root[data-theme='dark'] .inventory-stock-badge.is-sufficient {
+  border-color: rgb(88 214 141 / 35%);
+  background: rgb(88 214 141 / 12%);
+}
+
+:root[data-theme='dark'] .inventory-stock-badge.is-low {
+  border-color: rgb(246 189 112 / 35%);
+  color: var(--color-warning);
+  background: rgb(246 189 112 / 12%);
+}
+
 .inventory-pending-badge {
   display: inline-flex;
   margin-left: 7px;
@@ -8245,6 +8277,12 @@ input:focus-visible {
   background: #fff9ee;
   font-size: 9px;
   font-weight: 800;
+}
+
+:root[data-theme='dark'] .inventory-pending-badge {
+  border-color: rgb(246 189 112 / 35%);
+  color: var(--color-warning);
+  background: rgb(246 189 112 / 12%);
 }
 
 .inventory-product-category {
