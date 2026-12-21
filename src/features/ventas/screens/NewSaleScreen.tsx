@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
-import { findDemoAccountByDocument } from '../../identity/demo/demoCredentials'
 import { listLocals, listSellers } from '../../locales/api/localesService'
 import type { LocalRecord, SellerRecord } from '../../locales/types'
 import { useAuth } from '../../../shared/hooks/useAuth'
@@ -62,11 +60,8 @@ export function NewSaleScreen() {
   const { user } = useAuth()
   const { showToast } = useToast()
   const isOwner = user?.role !== 'ENCARGADO'
-  const demoAccount = user && isDemoAuthEnabled
-    ? findDemoAccountByDocument(user.documentNumber)
-    : undefined
-  const assignedLocalId = user?.assignedStoreId ?? demoAccount?.assignedStoreId ?? ''
-  const assignedLocalName = user?.assignedStore ?? demoAccount?.assignedStore ?? 'Local asignado'
+  const assignedLocalId = user?.assignedStoreId ?? ''
+  const assignedLocalName = user?.assignedStore ?? 'Local asignado'
   const [localId, setLocalId] = useState(isOwner ? '' : assignedLocalId)
   const [locals, setLocals] = useState<LocalRecord[]>([])
   const [sellers, setSellers] = useState<SellerRecord[]>([])

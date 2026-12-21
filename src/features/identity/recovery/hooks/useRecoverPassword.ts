@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import axios from 'axios'
 import { useToast } from '../../../../shared/ui/toast/useToast'
 import {
@@ -15,19 +15,7 @@ export function useRecoverPassword() {
   const [emailError, setEmailError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [step, setStep] = useState<RecoveryStep>('request')
-  const [demoCode, setDemoCode] = useState<string>()
-  const [demoCodeExpiresAt, setDemoCodeExpiresAt] = useState<number>()
   const { showToast } = useToast()
-
-  useEffect(() => {
-    if (!demoCodeExpiresAt) return
-
-    const timeout = window.setTimeout(
-      () => setDemoCode(undefined),
-      Math.max(0, demoCodeExpiresAt - Date.now()),
-    )
-    return () => window.clearTimeout(timeout)
-  }, [demoCodeExpiresAt])
 
   const setEmail = (value: string) => {
     setEmailValue(value)
@@ -50,9 +38,7 @@ export function useRecoverPassword() {
     setEmailError('')
     setIsSubmitting(true)
     try {
-      const response = await passwordRecoveryApi.requestCode(normalizedEmail)
-      setDemoCode(response.demoCode)
-      setDemoCodeExpiresAt(response.demoCodeExpiresAt)
+      await passwordRecoveryApi.requestCode(normalizedEmail)
       setStep('code')
       showToast('Código enviado', 'success')
       return true
@@ -77,16 +63,12 @@ export function useRecoverPassword() {
 
   const returnToEmailStep = () => {
     setStep('request')
-    setDemoCode(undefined)
-    setDemoCodeExpiresAt(undefined)
   }
 
   const clearRecoveryFlow = () => {
     setEmailValue('')
     setEmailError('')
     setStep('request')
-    setDemoCode(undefined)
-    setDemoCodeExpiresAt(undefined)
   }
 
   const returnToCodeStep = () => setStep('code')
@@ -98,7 +80,6 @@ export function useRecoverPassword() {
     emailError,
     isSubmitting,
     step,
-    demoCode,
     genericResponse: passwordRecoveryMessage,
     requestCode,
     resendCode,

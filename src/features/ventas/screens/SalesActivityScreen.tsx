@@ -2,8 +2,6 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { EmptyState } from '../../../shared/layout/EmptyState'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { useLocalSelection } from '../../../shared/hooks/useLocalSelection'
-import { findDemoAccountByDocument } from '../../identity/demo/demoCredentials'
-import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
 import { useDailySales, type SalesLocalOption } from '../hooks/useDailySales'
 import { useSaleLookup } from '../hooks/useSaleLookup'
 import { useAnularVenta } from '../hooks/useAnularVenta'
@@ -328,12 +326,9 @@ function SaleLookupResult({ sale }: { sale: SaleRecord }) {
 export function SalesActivityScreen({ mode }: { mode: SalesActivityMode }) {
   const { user } = useAuth()
   const localSelection = useLocalSelection()
-  const demoAccount = user && isDemoAuthEnabled
-    ? findDemoAccountByDocument(user.documentNumber)
-    : undefined
   const isOwner = user?.role !== 'ENCARGADO'
-  const assignedLocalId = user?.assignedStoreId ?? demoAccount?.assignedStoreId ?? ''
-  const assignedLocalName = user?.assignedStore ?? demoAccount?.assignedStore ?? 'Local asignado'
+  const assignedLocalId = user?.assignedStoreId ?? ''
+  const assignedLocalName = user?.assignedStore ?? 'Local asignado'
   const selectedLocal = localSelection.locals.find(
     (local) => local.id === localSelection.selectedLocalId,
   )

@@ -7,6 +7,7 @@ const validOwnerForm: UserFormValues = {
   lastName: 'Torres Gil',
   documentNumber: '12345678',
   email: 'valentina@example.com',
+  password: 'Valentina1',
   role: 'DUEÑO_SECUNDARIO',
   enabledModules: ['catalog'],
   assignedStore: '',
@@ -43,6 +44,7 @@ describe('validateUserForm', () => {
     }, {
       requireStore: false,
       requireAgeAcceptance: false,
+      requirePassword: false,
     })
 
     expect(errors).toEqual({})

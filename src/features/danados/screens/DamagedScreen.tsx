@@ -3,8 +3,6 @@ import { EmptyState } from '../../../shared/layout/EmptyState'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { useLocalSelection } from '../../../shared/hooks/useLocalSelection'
 import { useToast } from '../../../shared/ui/toast/useToast'
-import { findDemoAccountByDocument } from '../../identity/demo/demoCredentials'
-import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
 import { listSellers, LocalesServiceError } from '../../locales/api/localesService'
 import type { SellerRecord } from '../../locales/types'
 import { listProducts, ProductosServiceError } from '../../productos/api/productosService'
@@ -65,12 +63,9 @@ export function DamagedScreen() {
     reloadLocals,
   } = useLocalSelection()
   const { showToast } = useToast()
-  const demoAccount = user && isDemoAuthEnabled
-    ? findDemoAccountByDocument(user.documentNumber)
-    : undefined
   const isOwner = user?.role !== 'ENCARGADO'
-  const assignedLocalId = user?.assignedStoreId ?? demoAccount?.assignedStoreId ?? ''
-  const assignedLocalName = user?.assignedStore ?? demoAccount?.assignedStore ?? 'Local asignado'
+  const assignedLocalId = user?.assignedStoreId ?? ''
+  const assignedLocalName = user?.assignedStore ?? 'Local asignado'
   const [ownerLocalId, setOwnerLocalId] = useState('')
   const selectedSharedLocal = locals.find((local) => local.id === selectedLocalId)
   const selectedOwnerLocal = locals.find((local) => local.id === ownerLocalId)

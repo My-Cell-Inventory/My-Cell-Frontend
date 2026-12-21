@@ -37,8 +37,6 @@ export function LoginScreen() {
     fieldErrors,
     passwordInputRef,
     submit,
-    chooseDemoAccount,
-    demoAccounts,
   } = useLoginScreen()
 
   useEffect(() => {
@@ -118,7 +116,7 @@ export function LoginScreen() {
                   <InputDocumento
                     value={documentNumber}
                     onChange={(event) => setDocumentNumber(event.target.value)}
-                    placeholder="Ej. 52123456"
+                    placeholder=""
                     error={fieldErrors.documentNumber}
                     disabled={isSubmitting}
                   />
@@ -151,30 +149,6 @@ export function LoginScreen() {
                   </button>
                 </div>
 
-                <section className="demo-accounts" aria-labelledby="demo-heading">
-                  <h3 id="demo-heading"><span aria-hidden="true">✦</span> MODO DEMO · CUENTAS DE PRUEBA</h3>
-                  <div className="demo-account-list">
-                    {demoAccounts.map((account) => (
-                      <button
-                        className="demo-account"
-                        key={account.id}
-                        type="button"
-                        onClick={() => chooseDemoAccount(account.documentNumber)}
-                        disabled={isSubmitting}
-                        aria-label={`Usar cuenta ${account.displayRole}, documento ${account.documentNumber}`}
-                      >
-                        <span>{account.displayRole}</span>
-                        <code>{account.documentNumber}</code>
-                      </button>
-                    ))}
-                  </div>
-                  <p>Contraseña inicial: <strong>demo1234</strong>. Si ya la cambiaste, usa la nueva.</p>
-                </section>
-
-                <p className="session-note">
-                  <span aria-hidden="true">◈</span>
-                  En esta versión demo, la sesión se conserva en este navegador.
-                </p>
               </LoginCard>
             </div>
             <div

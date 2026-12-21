@@ -3,8 +3,6 @@ import { EmptyState } from '../../../shared/layout/EmptyState'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { useLocalSelection } from '../../../shared/hooks/useLocalSelection'
 import { useToast } from '../../../shared/ui/toast/useToast'
-import { findDemoAccountByDocument } from '../../identity/demo/demoCredentials'
-import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
 import { LocalesServiceError } from '../../locales/api/localesService'
 import type { LocalRecord } from '../../locales/types'
 import {
@@ -187,12 +185,9 @@ export function PhysicalCountScreen() {
     reloadLocals,
   } = useLocalSelection()
   const { showToast } = useToast()
-  const demoAccount = user && isDemoAuthEnabled
-    ? findDemoAccountByDocument(user.documentNumber)
-    : undefined
   const isOwner = user?.role !== 'ENCARGADO'
-  const assignedLocalId = user?.assignedStoreId ?? demoAccount?.assignedStoreId ?? ''
-  const assignedLocalName = user?.assignedStore ?? demoAccount?.assignedStore ?? 'Local asignado'
+  const assignedLocalId = user?.assignedStoreId ?? ''
+  const assignedLocalName = user?.assignedStore ?? 'Local asignado'
   const [records, setRecords] = useState<PhysicalInventoryRecord[]>(noRecords)
   const [isLoadingHistory, setIsLoadingHistory] = useState(
     isOwner || Boolean(assignedLocalId),
@@ -363,21 +358,6 @@ export function PhysicalCountScreen() {
     }))
     setCountErrors((current) => ({ ...current, [productId]: '' }))
     setFieldErrors((current) => ({ ...current, lines: undefined }))
-    setCountError('')
-  }
-
-  const fillExample = () => {
-    setActiveCount((current) => current && ({
-      ...current,
-      lines: current.lines.map((line, index) => {
-        const adjustment = index === 2 ? -5 : index === 4 ? -1 : index === 6 ? 1 : 0
-        return {
-          ...line,
-          countedQuantity: Math.max(0, line.systemStock + adjustment),
-        }
-      }),
-    }))
-    setCountErrors({})
     setCountError('')
   }
 
@@ -827,11 +807,6 @@ export function PhysicalCountScreen() {
                 <span className="physical-eyebrow">HOJA DE CONTEO</span>
                 <p>Registra las unidades que encontraste en el local.</p>
               </div>
-              {isDemoAuthEnabled && (
-                <button className="button-secondary" type="button" onClick={fillExample}>
-                  ✦ Rellenar ejemplo
-                </button>
-              )}
             </header>
             {activeCount.lines.length === 0 ? (
               <div className="physical-inventory-empty">

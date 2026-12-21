@@ -9,10 +9,6 @@ vi.mock('../../../shared/services/http', () => ({
   http: request,
 }))
 
-vi.mock('../demo/isDemoAuthEnabled', () => ({
-  isDemoAuthEnabled: false,
-}))
-
 import { identityApi } from './identityApi'
 
 describe('identity session API', () => {
@@ -25,15 +21,14 @@ describe('identity session API', () => {
     request.get.mockResolvedValueOnce({
       data: {
         usuario: {
-          id_usuario: 12,
-          numero_documento: '12345678',
-          nombres: 'María',
-          apellidos: 'Pérez',
-          rol: 'dueno_secundario',
-          tipo_dueno: 'secundario',
-          modulos: ['products', 'users'],
+          user_id: 12,
+          nombre: 'María Pérez',
+          correo: 'maria@example.test',
+          rol: 'owner',
+          is_principal: false,
         },
-        expira_en: '2026-06-01T10:00:00Z',
+        modulos: ['RF-3', 'RF-1'],
+        expires_at: '2026-06-01T10:00:00Z',
       },
     })
 
@@ -43,7 +38,7 @@ describe('identity session API', () => {
         documentNumber: '12345678',
         name: 'María Pérez',
         role: 'DUEÑO_SECUNDARIO',
-        enabledModules: ['products', 'users'],
+        enabledModules: ['catalog', 'identity'],
       },
       expiresAt: '2026-06-01T10:00:00Z',
     })
@@ -54,15 +49,13 @@ describe('identity session API', () => {
     request.get.mockResolvedValueOnce({
       data: {
         usuario: {
-          id_usuario: 35,
-          numero_documento: '1032456789',
-          nombres: 'Laura',
-          apellidos: 'Gómez',
-          rol: 'encargado',
-          modulos: ['sales'],
-          id_local: 3,
-          local_asignado: 'Local Centro',
+          user_id: 35,
+          nombre: 'Laura Gómez',
+          correo: 'laura@example.test',
+          rol: 'manager',
+          is_principal: false,
         },
+        modulos: ['RF-5'],
       },
     })
 
@@ -70,8 +63,7 @@ describe('identity session API', () => {
       usuario: {
         id: '35',
         role: 'ENCARGADO',
-        assignedStore: 'Local Centro',
-        assignedStoreId: '3',
+        enabledModules: ['sales', 'cash'],
       },
     })
   })
@@ -97,6 +89,49 @@ describe('identity session API', () => {
     await expect(identityApi.refreshSession()).rejects.toMatchObject({
       message: 'El servidor no devolvió un token renovado.',
       status: 500,
+    })
+  })
+
+  it('maps the real backend login response', async () => {
+    request.post.mockResolvedValueOnce({
+      data: {
+        access_token: 'real-token',
+        expires_at: '2026-06-01T10:00:00Z',
+        usuario: {
+          user_id: 1,
+          nombre: 'Dueño Principal',
+          correo: 'principal@example.test',
+          rol: 'owner',
+          is_principal: true,
+        },
+        modulos: ['RF-1', 'RF-2', 'RF-3', 'RF-4', 'RF-5', 'RF-6', 'RF-7', 'RF-8', 'RF-9'],
+      },
+    })
+
+    await expect(identityApi.login({
+      numeroDocumento: '123456789',
+      contrasena: 'TestPassword1!',
+    })).resolves.toEqual({
+      token: 'real-token',
+      expiresAt: '2026-06-01T10:00:00Z',
+      usuario: {
+        id: '1',
+        documentNumber: '123456789',
+        name: 'Dueño Principal',
+        role: 'DUEÑO_PRINCIPAL',
+        enabledModules: [
+          'identity',
+          'stores',
+          'catalog',
+          'inventory',
+          'sales',
+          'cash',
+          'after-sales',
+          'stock-control',
+          'reports',
+          'audit',
+        ],
+      },
     })
   })
 })

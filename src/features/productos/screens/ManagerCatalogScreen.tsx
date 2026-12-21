@@ -4,8 +4,6 @@ import { routes } from '../../../shared/constants/routes'
 import { useAuth } from '../../../shared/hooks/useAuth'
 import { useToast } from '../../../shared/ui/toast/useToast'
 import { EmptyState } from '../../../shared/layout/EmptyState'
-import { findDemoAccountByDocument } from '../../identity/demo/demoCredentials'
-import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
 import { useCatalog } from '../hooks/useCatalog'
 
 function formatCurrency(value: number) {
@@ -32,10 +30,7 @@ export function ManagerCatalogScreen() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const { showToast } = useToast()
-  const demoLocalId = user
-    ? findDemoAccountByDocument(user.documentNumber)?.assignedStoreId
-    : undefined
-  const localId = user?.assignedStoreId ?? (isDemoAuthEnabled ? demoLocalId : undefined) ?? ''
+  const localId = user?.assignedStoreId ?? ''
   const { products, isLoading, error, reload } = useCatalog(localId)
   const [search, setSearch] = useState('')
 

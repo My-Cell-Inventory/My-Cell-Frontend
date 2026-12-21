@@ -30,6 +30,7 @@ describe('managed users API local assignment', () => {
           apellidos: 'Pérez',
           numero_documento: '12345678',
           email: 'carolina@example.com',
+          password: 'Carolina1',
           rol: 'encargado',
           id_local: 82,
           local_asignado: 'Local Norte',

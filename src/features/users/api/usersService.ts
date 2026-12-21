@@ -588,6 +588,7 @@ export async function createManagedUser(values: UserFormValues): Promise<Managed
       modulos: values.role === 'DUEÑO_SECUNDARIO' ? values.enabledModules : undefined,
       id_local: values.role === 'ENCARGADO' ? values.assignedStoreId : undefined,
       acepta_aviso: values.acceptedAge,
+      contrasena: values.password,
     })
 
     return {

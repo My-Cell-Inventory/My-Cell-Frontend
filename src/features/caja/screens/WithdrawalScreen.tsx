@@ -3,8 +3,6 @@ import { useAuth } from '../../../shared/hooks/useAuth'
 import { useLocalSelection } from '../../../shared/hooks/useLocalSelection'
 import { EmptyState } from '../../../shared/layout/EmptyState'
 import { useToast } from '../../../shared/ui/toast/useToast'
-import { findDemoAccountByDocument } from '../../identity/demo/demoCredentials'
-import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
 import { listPaymentMethods, VentasServiceError } from '../../ventas/api/ventasService'
 import type { PaymentMethodRecord } from '../../ventas/types'
 import { CashCloseHistory, CashClosePanel } from '../components/CashCloseSection'
@@ -100,11 +98,8 @@ export function WithdrawalScreen() {
   const { showToast } = useToast()
   const localSelection = useLocalSelection()
   const isOwner = user?.role !== 'ENCARGADO'
-  const demoAccount = user && isDemoAuthEnabled
-    ? findDemoAccountByDocument(user.documentNumber)
-    : undefined
-  const assignedLocalId = user?.assignedStoreId ?? demoAccount?.assignedStoreId ?? ''
-  const assignedLocalName = user?.assignedStore ?? demoAccount?.assignedStore ?? 'Local asignado'
+  const assignedLocalId = user?.assignedStoreId ?? ''
+  const assignedLocalName = user?.assignedStore ?? 'Local asignado'
   const [isWithdrawalOpen, setIsWithdrawalOpen] = useState(false)
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodRecord[]>([])
   const [isLoadingPaymentMethods, setIsLoadingPaymentMethods] = useState(true)

@@ -10,7 +10,6 @@ import { useVerifyCode } from '../hooks/useVerifyCode'
 interface RecoverPasswordStep2Props {
   email: string
   genericResponse: string
-  demoCode?: string
   isResending: boolean
   initiallyExpired: boolean
   onVerified: (code: string) => void
@@ -22,7 +21,6 @@ interface RecoverPasswordStep2Props {
 export function RecoverPasswordStep2({
   email,
   genericResponse,
-  demoCode,
   isResending,
   initiallyExpired,
   onVerified,
@@ -88,12 +86,6 @@ export function RecoverPasswordStep2({
           />
           {error && <ErrorMessage id="recovery-code-error">{error}</ErrorMessage>}
         </div>
-        {demoCode && (
-          <div className="recovery-demo-code" role="status">
-            <span>CÓDIGO DEMO · VÁLIDO POR 10 MINUTOS</span>
-            <strong>{demoCode}</strong>
-          </div>
-        )}
         <ButtonPrimary
           disabled={!isComplete || isSubmitting || isResending || isRequestingAgain}
         >

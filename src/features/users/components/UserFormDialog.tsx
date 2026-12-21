@@ -29,6 +29,7 @@ function createInitialValues(actor: AuthUser, user?: ManagedUser): UserFormValue
     lastName: user?.lastName ?? '',
     documentNumber: user?.documentNumber ?? '',
     email: user?.email ?? '',
+    password: '',
     role: user?.role === 'DUEÑO_PRINCIPAL'
       ? 'ENCARGADO'
       : user?.role ?? 'ENCARGADO',
@@ -96,6 +97,7 @@ export function UserFormDialog({
     const nextErrors = validateUserForm(values, {
       requireStore: user?.role === 'ENCARGADO' || (!isEditing && values.role === 'ENCARGADO'),
       requireAgeAcceptance: !isEditing,
+      requirePassword: !isEditing,
     })
     setClientErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
@@ -193,6 +195,28 @@ export function UserFormDialog({
                 </small>
               )}
             </label>
+
+            {!isEditing && (
+              <label className="users-form-field users-form-field-wide">
+                <span>Contraseña temporal</span>
+                <input
+                  name="contrasena"
+                  type="password"
+                  autoComplete="new-password"
+                  value={values.password ?? ''}
+                  onChange={(event) => updateValue('password', event.target.value)}
+                  aria-invalid={Boolean(errors.password)}
+                  aria-describedby={errors.password ? 'user-password-error' : undefined}
+                  disabled={isSubmitting}
+                />
+                <small>Debe tener 8-15 caracteres, mayúscula, minúscula y número.</small>
+                {errors.password && (
+                  <small className="users-field-error" id="user-password-error">
+                    {errors.password}
+                  </small>
+                )}
+              </label>
+            )}
 
             <label className="users-form-field">
               <span>Apellidos</span>

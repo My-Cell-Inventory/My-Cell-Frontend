@@ -17,7 +17,6 @@ export function RecoverPasswordStep1({ onBackToLogin }: RecoverPasswordStep1Prop
     emailError,
     isSubmitting,
     step,
-    demoCode,
     genericResponse,
     requestCode,
     resendCode,
@@ -111,7 +110,6 @@ export function RecoverPasswordStep1({ onBackToLogin }: RecoverPasswordStep1Prop
         <RecoverPasswordStep2
           email={email}
           genericResponse={genericResponse}
-          demoCode={demoCode}
           isResending={isSubmitting}
           initiallyExpired={isCodeExpired}
           onVerified={handleCodeVerified}

@@ -6,8 +6,6 @@ import {
   PhysicalInventoryServiceError,
   type PhysicalInventoryManagerResult,
 } from '../../inventario-fisico/types'
-import { findDemoAccountByDocument } from '../../identity/demo/demoCredentials'
-import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
 import { useCashDashboard } from '../../caja/hooks/useCashDashboard'
 import { useDailySales } from '../../ventas/hooks/useDailySales'
 import { useAuth } from '../../../shared/hooks/useAuth'
@@ -119,11 +117,8 @@ function getClosureError(error: unknown) {
 
 export function ManagerDashboardScreen() {
   const { user } = useAuth()
-  const demoAccount = user && isDemoAuthEnabled
-    ? findDemoAccountByDocument(user.documentNumber)
-    : undefined
-  const localId = user?.assignedStoreId ?? demoAccount?.assignedStoreId ?? ''
-  const localName = user?.assignedStore ?? demoAccount?.assignedStore ?? 'Local asignado'
+  const localId = user?.assignedStoreId ?? ''
+  const localName = user?.assignedStore ?? 'Local asignado'
   const salesLocals = useMemo(
     () => localId ? [{ id: localId, name: localName }] : [],
     [localId, localName],

@@ -20,6 +20,7 @@ export interface UserFormValues {
   lastName: string
   documentNumber: string
   email: string
+  password?: string
   role: Exclude<AuthRole, 'DUEÑO_PRINCIPAL'>
   enabledModules: string[]
   assignedStore: string

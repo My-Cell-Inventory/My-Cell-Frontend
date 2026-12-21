@@ -5,6 +5,7 @@ const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 interface UserFormValidationOptions {
   requireStore?: boolean
   requireAgeAcceptance?: boolean
+  requirePassword?: boolean
 }
 
 export function validateUserForm(
@@ -26,6 +27,13 @@ export function validateUserForm(
     errors.email = 'Ingresa el correo electrónico.'
   } else if (!emailPattern.test(values.email.trim())) {
     errors.email = 'Ingresa un correo electrónico válido.'
+  }
+
+  if (
+    (options.requirePassword ?? true)
+    && (!values.password || !/^(?=.*[A-Z])(?=.*[a-z])(?=.*\d).{8,15}$/.test(values.password))
+  ) {
+    errors.password = 'La contraseña debe tener 8-15 caracteres, mayúscula, minúscula y número.'
   }
 
   if (

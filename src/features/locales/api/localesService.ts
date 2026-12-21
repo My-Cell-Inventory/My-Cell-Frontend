@@ -80,16 +80,20 @@ const initialSellers: SellerRecord[] = [
 ]
 
 interface ApiLocal {
-  id_local: string | number
-  nombre: string
-  direccion: string
+  id_local?: string | number
+  store_id?: string | number
+  nombre?: string
+  name?: string
+  direccion?: string
+  address?: string | null
   encargado_actual?: string | {
     id_usuario?: string | number
     nombre?: string
     nombres?: string
     apellidos?: string
   } | null
-  activo: boolean
+  activo?: boolean
+  is_active?: boolean
   vendedores_activos?: number
 }
 
@@ -224,11 +228,15 @@ function getApiError(error: unknown, fallback: string) {
 }
 
 function mapApiLocal(local: ApiLocal): LocalRecord {
+  const id = local.id_local ?? local.store_id
+  const name = local.nombre ?? local.name
+  const address = local.direccion ?? local.address ?? ''
+  const isActive = local.activo ?? local.is_active
   if (
-    local.id_local === undefined
-    || typeof local.nombre !== 'string'
-    || typeof local.direccion !== 'string'
-    || typeof local.activo !== 'boolean'
+    id === undefined
+    || typeof name !== 'string'
+    || typeof address !== 'string'
+    || typeof isActive !== 'boolean'
   ) {
     throw new LocalesServiceError('Un local tiene datos incompletos en la respuesta de la API.', 500)
   }
@@ -236,24 +244,24 @@ function mapApiLocal(local: ApiLocal): LocalRecord {
   const manager = local.encargado_actual
   if (typeof manager === 'string') {
     return {
-      id: String(local.id_local),
-      name: local.nombre,
-      address: local.direccion,
+      id: String(id),
+      name,
+      address,
       managerId: null,
       managerName: manager || null,
-      status: local.activo ? 'active' : 'inactive',
+      status: isActive ? 'active' : 'inactive',
     }
   }
 
   return {
-    id: String(local.id_local),
-    name: local.nombre,
-    address: local.direccion,
+    id: String(id),
+    name,
+    address,
     managerId: manager?.id_usuario === undefined ? null : String(manager.id_usuario),
     managerName: manager
       ? manager.nombre ?? ([manager.nombres, manager.apellidos].filter(Boolean).join(' ') || null)
       : null,
-    status: local.activo ? 'active' : 'inactive',
+    status: isActive ? 'active' : 'inactive',
   }
 }
 
@@ -290,7 +298,7 @@ export async function listLocals(): Promise<LocalRecord[]> {
   }
 
   try {
-    const { data } = await http.get<ApiLocal[]>('/locales')
+    const { data } = await http.get<ApiLocal[]>('/stores')
     if (!Array.isArray(data)) {
       throw new LocalesServiceError('La respuesta de locales no tiene un formato válido.', 500)
     }

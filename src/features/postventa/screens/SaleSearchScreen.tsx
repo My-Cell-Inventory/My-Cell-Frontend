@@ -5,8 +5,6 @@ import { useLocalSelection } from '../../../shared/hooks/useLocalSelection'
 import { createDemoAfterSalesNotification } from '../../../shared/notifications/notificationsService'
 import { useNotifications } from '../../../shared/notifications/useNotifications'
 import { useToast } from '../../../shared/ui/toast/useToast'
-import { findDemoAccountByDocument } from '../../identity/demo/demoCredentials'
-import { isDemoAuthEnabled } from '../../identity/demo/isDemoAuthEnabled'
 import { listProducts, ProductosServiceError } from '../../productos/api/productosService'
 import type { ProductRecord } from '../../productos/types'
 import { findSaleForAfterSales, VentasServiceError } from '../../ventas/api/ventasService'
@@ -261,12 +259,9 @@ export function SaleSearchScreen() {
   const localSelection = useLocalSelection()
   const { reload: reloadNotifications } = useNotifications()
   const { showToast } = useToast()
-  const demoAccount = user && isDemoAuthEnabled
-    ? findDemoAccountByDocument(user.documentNumber)
-    : undefined
   const isOwner = user?.role !== 'ENCARGADO'
-  const assignedLocalId = user?.assignedStoreId ?? demoAccount?.assignedStoreId ?? ''
-  const assignedLocalName = user?.assignedStore ?? demoAccount?.assignedStore ?? 'Local asignado'
+  const assignedLocalId = user?.assignedStoreId ?? ''
+  const assignedLocalName = user?.assignedStore ?? 'Local asignado'
   const selectedLocal = localSelection.locals.find(
     (local) => local.id === localSelection.selectedLocalId,
   )
